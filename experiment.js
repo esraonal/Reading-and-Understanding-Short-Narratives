@@ -91,13 +91,13 @@ function validateData(rows, questionRows) {
     if (!PREDICATES.includes(row.predicate) || !ACCESSES.includes(a))
       throw new Error(`Unknown predicate/access: ${key}`);
     if (!questionIds.has(row.item_id)) throw new Error(`Missing question options for ${row.item_id}`);
-    if (!words(row.critical).length || !words(row.event).length)
-      throw new Error(`Missing event/critical text: ${key}`);
+    if (!words(row.critical).length || Array.from({length:5}, (_, i) => row[`context_${i + 1}`]).some(text => !String(text || '').trim()))
+      throw new Error(`Expected five context sentences and a critical sentence: ${key}`);
     const expectedVerb = {looks: 'looked', sounds: 'sounded', seems: 'seemed'}[row.predicate];
     if (!row.q_impression.includes(` ${expectedVerb} `))
       throw new Error(`Q2 does not match the predicate in ${key}`);
-    if (!/^and\s+/iu.test(row.critical.trim()))
-      throw new Error(`Critical text must begin with 'and': ${key}`);
+    if (!row.critical.trim().endsWith('.'))
+      throw new Error(`Critical sentence must end with a period: ${key}`);
     if (parseKey(row.access_key) < 1 || parseKey(row.access_key) > 4)
       throw new Error(`Invalid access answer key in ${key}`);
   }
@@ -215,13 +215,13 @@ function validatePractice(stories, experimentalRows) {
       throw new Error(`Practice narrative IDs must be unique and separate: ${row.item_id}`);
     ids.add(row.item_id);
     if (options.item_id !== row.item_id ||
-        !Array.isArray(row.practice_sentences) || row.practice_sentences.length !== 4 ||
+        !Array.isArray(row.practice_sentences) || row.practice_sentences.length !== 5 ||
         row.practice_sentences.some(s => typeof s !== 'string' || !s.trim()) ||
         !row.practice_continuation || !words(row.practice_continuation).length)
       throw new Error(`Invalid independent practice story: ${row.item_id}`);
-    if (!Array.isArray(options.questions) || options.questions.length !== 4 ||
+    if (!Array.isArray(options.questions) || options.questions.length !== 3 ||
         !options.rating_prompt || typeof options.rating_prompt !== 'string')
-      throw new Error(`Practice must have four comprehension questions and one rating: ${row.item_id}`);
+      throw new Error(`Practice must have three comprehension questions and one rating: ${row.item_id}`);
     const questionIds = new Set();
     for (const question of options.questions) {
       if (!question.id || questionIds.has(question.id) || !question.prompt ||
@@ -235,18 +235,8 @@ function validatePractice(stories, experimentalRows) {
   }
 }
 
-// The source CSV's critical field starts "and ...". Present "and" as the
-// LAST word of the visible narrative context; start self-paced reading with
-// the first TARGET word after "and". Do not change the source CSV itself.
-function splitAtAnd(row) {
-  const match = row.critical.trim().match(/^and\s+(.+)$/isu);
-  if (!match) throw new Error(`Critical continuation must begin with "and": ${row.item_id}`);
-  return {
-    eventAnd: `${row.event.trim()} and`,
-    criticalAfterAnd: match[1].trim()
-  };
-}
-
+// The updated source has five complete context sentences and a standalone
+// sixth, critical sentence; access may be distributed across context sentences.
 
 // Gate only whole-sentence Space presses during the main experiment.
 // Fixed minimum: 1 second per sentence. Practice has no minimum,
@@ -256,21 +246,12 @@ function minimumSentenceMs(text) {
 }
 
 function makeContextTrials(row, position, assignment, showInstructions = false) {
-  // Practice uses a self-contained ordinary story, not the experimental
-  // setup/activity/access/event-and template.
+  // Preserve one timed reading event for EACH of the five context sentences.
   const segments = row.is_practice
     ? row.practice_sentences.map((sentence, i) => [`practice_sentence_${i + 1}`, sentence])
-    : (() => {
-        const { eventAnd } = splitAtAnd(row);
-        return [
-          ['setup', row.setup],
-          ['activity', row.activity],
-          ['access_text', row.access_text],
-          ['event_and', eventAnd]
-        ];
-      })();
+    : Array.from({length:5}, (_, i) => [`context_${i + 1}`, row[`context_${i + 1}`]]);
 
-  // Reserve enough space for all four sentences on every context screen.
+  // Reserve enough space for all five sentences on every context screen.
   // The guide is invisible; it keeps each narrative's box at one stable height.
   const fullContext = segments.map(([, sentence], n) =>
     `<p class="context-sentence${n === segments.length - 1 ? ' context-current' : ''}">${esc(sentence.trim())}</p>`
@@ -410,17 +391,16 @@ function fitCriticalLine() {
 }
 
 function makeWordTrials(row, position, assignment) {
-  // Main trials continue after "and" as before. Practice has an ordinary
-  // mid-sentence split with no experimental predicate or RT regions.
-  const continuation = words(row.is_practice
-    ? row.practice_continuation
-    : splitAtAnd(row).criticalAfterAnd);
+  // Word-by-word presentation of the entire sixth, critical sentence.
+  const continuation = words(row.is_practice ? row.practice_continuation : row.critical);
+  let criticalStartedAt = null;
+  let criticalRTSum = 0;
   let predicateAt = -1;
   if (!row.is_practice) {
     predicateAt = continuation.findIndex(w =>
       w.toLowerCase().replace(/[^\p{L}]/gu, '') === row.predicate);
     if (predicateAt < 0) throw new Error(`Cannot locate critical predicate for ${row.item_id}`);
-    if (predicateAt === 0) throw new Error(`Critical continuation lacks a target before predicate: ${row.item_id}`);
+    if (predicateAt === 0) throw new Error(`Critical sentence lacks a target before predicate: ${row.item_id}`);
   }
   return continuation.map((word, index) => {
     let region = row.is_practice ? 'practice_word' : 'target';
@@ -434,10 +414,20 @@ function makeWordTrials(row, position, assignment) {
       type: jsPsychHtmlKeyboardResponse,
       choices: [' '], wait_for_key_release: true,
       stimulus: movingWindowHTML(continuation, index, position, row),
-      on_load: fitCriticalLine,
+      on_load: () => {
+        if (index === 0) { criticalStartedAt = performance.now(); criticalRTSum = 0; }
+        fitCriticalLine();
+      },
+      on_finish: (data) => {
+        criticalRTSum += Number(data.rt) || 0;
+        if (index === continuation.length - 1) {
+          data.critical_sentence_rt_ms = Math.round(performance.now() - criticalStartedAt);
+          data.critical_word_rt_sum_ms = Math.round(criticalRTSum);
+        }
+      },
       data: {
         ...baseData(row, position, assignment),
-        phase: 'word', region,
+        phase: 'word', region, sentence_index: 6,
         word, word_index: index + 1,
         critical_index: index + 1,
         n_words: continuation.length
@@ -448,7 +438,7 @@ function makeWordTrials(row, position, assignment) {
 
 // Shuffle the order of answer choices independently for every question on each
 // participant's run. Preserve the original (1-based) option index for scoring.
-// Question order is deliberately NOT shuffled, nor is the ordered 1–5 scale.
+// Question order is deliberately NOT shuffled, nor is the ordered 1–6 scale.
 function shuffleOptions(options) {
   const shuffled = options.map((text, index) => ({text, sourceIndex: index + 1}));
   for (let i = shuffled.length - 1; i > 0; i--) {
@@ -458,9 +448,8 @@ function shuffleOptions(options) {
   return shuffled;
 }
 
-// A separate practice questionnaire: four factual recall questions and one
-// general clarity rating. It shares only the sequential-answer interface.
-// The real 36-item questionnaire below is unchanged.
+// A separate practice questionnaire: three factual recall questions and one
+// general clarity rating. It shares the sequential-answer interface.
 function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
   const orders = new Map();
   const sections = q.questions.map((question, index) => {
@@ -476,19 +465,19 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
       `<span class="question-number">${index + 1}.</span> ${esc(question.prompt)}</legend>` +
       `<div class="question-options">${choicesHTML}</div></fieldset></section>`;
   });
-  const scale = [1, 2, 3, 4, 5].map(value => {
+  const scale = [1, 2, 3, 4, 5, 6].map(value => {
     const endpoint = value === 1
       ? '<span class="likert-endpoint">Strongly disagree</span>'
-      : value === 5 ? '<span class="likert-endpoint">Strongly agree</span>' : '';
+      : value === 6 ? '<span class="likert-endpoint">Strongly agree</span>' : '';
     return `<li><input type="radio" id="practice-rating-${value}" ` +
       `name="practice-rating" value="${value}">` +
       `<label for="practice-rating-${value}">` +
       `<span class="likert-number">${value}</span>${endpoint}</label></li>`;
   }).join('');
   sections.push(
-    `<section class="question-step" data-step="4" hidden>` +
+    `<section class="question-step" data-step="3" hidden>` +
     `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-    `<span class="question-number">5.</span> ${esc(q.rating_prompt)}</legend>` +
+    `<span class="question-number">4.</span> ${esc(q.rating_prompt)}</legend>` +
     `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset></section>`
   );
 
@@ -497,7 +486,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
       `<div class="question-heading">Practice narrative ` +
-      `<span id="question-progress">Question 1 of 5 · Select an answer to continue</span></div>` +
+      `<span id="question-progress">Question 1 of 4 · Select an answer to continue</span></div>` +
       `<div class="question-stage">${sections.join('')}</div></div>`,
     data: {
       ...baseData(row, position, assignment),
@@ -517,11 +506,11 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
         if (!input.matches('input[type="radio"]') || finished) return;
         const step = input.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const key = current < 4 ? q.questions[current].id : 'clarity';
+        const key = current < 3 ? q.questions[current].id : 'clarity';
         answers[key] = Number(input.value);
         questionRTs[key] = Math.round(performance.now() - startedAt);
 
-        if (current === 4) {
+        if (current === 3) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
           const recorded = {
@@ -550,7 +539,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
         const next = container.querySelector(`.question-step[data-step="${current}"]`);
         next.hidden = false;
         next.classList.add('is-active');
-        progress.textContent = `Question ${current + 1} of 5 · Select an answer to continue`;
+        progress.textContent = `Question ${current + 1} of 4 · Select an answer to continue`;
         startedAt = performance.now();
       }
       container.addEventListener('change', handleAnswer);
@@ -564,12 +553,10 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   // One continuous question screen: show one question at a time and advance
   // immediately after an answer is selected. No extra Continue buttons.
   const specs = [
-    ['location', row.q_location, notEmpty([q.location_1, q.location_2, q.location_3])],
-    ['impression', row.q_impression, notEmpty([q.impression_1, q.impression_2, q.impression_3, q.impression_4, q.impression_5])],
-    ['access', row.q_access, notEmpty([q.access_1, q.access_2, q.access_3, q.access_4])],
-    ['activity', row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])]
+    ['location', row.q_location, notEmpty([q.location_1, q.location_2, q.location_3, q.location_4])],
+    ['impression', row.q_impression, notEmpty([q.impression_1, q.impression_2, q.impression_3, q.impression_4])],
+    ['activity', row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])] 
   ];
-
   // Retain the original CSV positions for correct answer-key scoring.
   const orders = new Map();
   const steps = specs.map(([name, prompt, options], index) => {
@@ -588,10 +575,10 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
       `<div class="question-options">${optionsHTML}</div></fieldset></section>`;
   });
 
-  const scale = [1, 2, 3, 4, 5].map(value => {
+  const scale = [1, 2, 3, 4, 5, 6].map(value => {
     const endpoint = value === 1
       ? '<span class="likert-endpoint">Strongly disagree</span>'
-      : value === 5
+      : value === 6
         ? '<span class="likert-endpoint">Strongly agree</span>'
         : '';
     return `<li><input type="radio" id="question-rating-${value}" ` +
@@ -601,9 +588,9 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }).join('');
 
   steps.push(
-    `<section class="question-step" data-step="4" hidden>` +
+    `<section class="question-step" data-step="3" hidden>` +
     `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-    `<span class="question-number">5.</span> ${esc(row.q_plausibility)}</legend>` +
+    `<span class="question-number">4.</span> ${esc(row.q_plausibility)}</legend>` +
     `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset></section>`
   );
 
@@ -612,11 +599,11 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
       `<div class="question-heading">${esc(itemLabel(row, position))} ` +
-      `<span id="question-progress">Question 1 of 5 · Select an answer to continue</span></div>` +
+      `<span id="question-progress">Question 1 of 4 · Select an answer to continue</span></div>` +
       `<div class="question-stage">${steps.join('')}</div></div>`,
     data: {
       ...baseData(row, position, assignment),
-      phase: 'questions', question_set: 'all_five_sequential',
+      phase: 'questions', question_set: 'all_four_sequential',
       plaus_type: q.plaus_type
     },
     on_load: () => {
@@ -633,11 +620,11 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         if (!input.matches('input[type="radio"]') || finished) return;
         const step = input.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const name = current < 4 ? specs[current][0] : 'plausibility';
+        const name = current < 3 ? specs[current][0] : 'plausibility';
         answers[name] = Number(input.value);
         questionRTs[name] = Math.round(performance.now() - startedAt);
 
-        if (current === 4) {
+        if (current === 3) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
           const recorded = {
@@ -646,7 +633,11 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             q_plausibility_rating: answers.plausibility,
             q_plausibility_index: answers.plausibility - 1,
             q_plausibility_rt: questionRTs.plausibility,
-            q_impression_correct: null
+            q_impression_correct: null,
+            q1_rt_ms: questionRTs.location,
+            q2_rt_ms: questionRTs.impression,
+            q3_rt_ms: questionRTs.activity,
+            q4_rt_ms: questionRTs.plausibility
           };
           for (const [key] of specs) {
             const displayed = orders.get(key);
@@ -659,8 +650,7 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             recorded.response[key] = displayed[displayedIndex].text;
           }
           recorded.response.plausibility = answers.plausibility - 1;
-          recorded.q_location_correct = answers.location === parseKey(q.location_key);
-          recorded.q_access_correct = answers.access === parseKey(row.access_key);
+          recorded.q_location_correct = null; // subjective imagined viewpoint, not scored
           recorded.q_activity_correct = answers.activity === parseKey(q.activity_key);
           // Let the final selection be visible before leaving the page.
           requestAnimationFrame(() => jsPsych.finishTrial(recorded));
@@ -673,7 +663,7 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         const next = container.querySelector(`.question-step[data-step="${current}"]`);
         next.hidden = false;
         next.classList.add('is-active');
-        progress.textContent = `Question ${current + 1} of 5 · Select an answer to continue`;
+        progress.textContent = `Question ${current + 1} of 4 · Select an answer to continue`;
         startedAt = performance.now();
       }
       container.addEventListener('change', handleAnswer);
@@ -688,13 +678,13 @@ function makeIntroTrial() {
     'In this experiment, you will read 36 short narratives.',
     'Before beginning the main task, you will complete one required practice narrative. ' +
       'Afterward, you can choose to repeat the practice or begin the experiment.',
-    'Each narrative consists of four sentences. Press <kbd>Space</kbd> to reveal each new sentence. ' +
+    'Each narrative consists of five context sentences followed by a sixth, critical sentence. Press <kbd>Space</kbd> to reveal each new sentence. ' +
       'Space becomes available after a brief minimum reading time. ' +
       'The most recent sentence will appear in bold, while the previous sentences remain visible.',
-    '<strong>Partway through the fourth sentence, the reading format will change to ' +
-      'word-by-word reading.</strong> The previous sentences will disappear, and three dashes ' +
+    '<strong>After the five context sentences, the reading format will change to ' +
+      'word-by-word reading for the sixth sentence.</strong> The previous sentences will disappear, and three dashes ' +
       '(---) will represent each hidden word. Press <kbd>Space</kbd> to reveal each word in sequence.',
-    'After each narrative, you will answer five questions, one at a time. ' +
+    'After each narrative, you will answer four questions, one at a time. ' +
       'Select an answer to move automatically to the next question.',
     'Please read each narrative naturally and at a comfortable pace. ' +
       'Pay attention to what you read, as you will answer questions afterward.'
@@ -814,8 +804,36 @@ function makeTextTrial(html) {
     record_data: false};
 }
 
+// Show the supplied consent form verbatim before any participant assignment.
+// No jsPsych or DataPipe data is collected before the participant consents.
+async function obtainConsent() {
+  const response = await fetch('consent.html', {cache: 'no-store'});
+  if (!response.ok) throw new Error(`Unable to load consent.html: HTTP ${response.status}`);
+  document.body.innerHTML = `<main id="consent-gate">${await response.text()}</main>`;
+  const checkbox = document.getElementById('consent_checkbox');
+  const start = document.getElementById('start');
+  if (!checkbox || !start) throw new Error('Consent form is missing its checkbox or Start button.');
+  start.disabled = true;
+  const decline = document.createElement('button');
+  decline.type = 'button';
+  decline.textContent = 'I do not agree';
+  start.insertAdjacentElement('afterend', decline);
+  const decision = await new Promise(resolve => {
+    checkbox.addEventListener('change', () => { start.disabled = !checkbox.checked; });
+    start.addEventListener('click', () => { if (checkbox.checked) resolve(true); });
+    decline.addEventListener('click', () => resolve(false));
+  });
+  if (decision) {
+    document.body.innerHTML = '<div id="boot-status" role="status">Starting the reading experiment…</div>';
+  } else {
+    document.body.innerHTML = '<main id="consent-gate"><h2>You chose not to participate.</h2><p>The experiment has not started. You may close this tab.</p></main>';
+  }
+  return decision;
+}
+
 async function launch() {
   try {
+    if (!await obtainConsent()) return;
     const [rows, questions] = await Promise.all([
       loadCSV('data/stimuli.csv'), loadCSV('data/questions.csv')
     ]);
@@ -863,7 +881,7 @@ async function launch() {
     if (NUM_PRACTICE > 0) {
       const practice = PRACTICE_STORIES[0];
       let practiceAttempt = 0;
-      // Keep the practice trial and its five required questions identical on
+      // Keep the practice trial and its four required questions identical on
       // every repetition. Tag EACH record with the corresponding attempt so
       // repeats can be recognized and excluded from experimental analyses.
       function annotatePracticeAttempt(trial) {
@@ -876,7 +894,7 @@ async function launch() {
           }
         };
       }
-      // Everyone completes one practice round. Only after finishing its five
+      // Everyone completes one practice round. Only after finishing its four
       // required questions can they choose to repeat the same story ONCE.
       // The repeat uses exactly the same response procedure and is never
       // counted among the 36 experimental narratives.
@@ -946,5 +964,5 @@ async function launch() {
 
 // Expose selected pure helpers for automated tests, without any side effects.
 window.NARRATIVE_UTILS = {parseCSV, validateData, cellFromNumber, listFromNumber,
-  assignedCell, selectList, normalizeAccess, words, splitAtAnd};
+  assignedCell, selectList, normalizeAccess, words};
 launch();

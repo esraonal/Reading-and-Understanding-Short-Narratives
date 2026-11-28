@@ -9,15 +9,15 @@ window.PRACTICE_STORIES = [{
     is_practice: true,
     item_id: 'practice_bookmark_contest',
     title: 'Bookmark contest',
-    // Four ordinary story sentences. Sentence 4 is divided at a natural
-    // word boundary, not at "and" or at a study-specific predicate.
+    // Five context sentences and a self-paced sixth sentence, as in the experiment.
     practice_sentences: [
       'The school library is holding a bookmark-design contest.',
       'Nina chooses green paper and draws a yellow star on it.',
       'She places her finished bookmark in a blue envelope for the judges.',
-      'At the end of the afternoon, Nina receives'
+      'The judges collect the entries and examine their designs.',
+      'Late in the afternoon, the judges announce the results.'
     ],
-    practice_continuation: 'a ribbon for her colorful design.'
+    practice_continuation: 'Nina receives a ribbon for her colorful design.'
   },
   options: {
     item_id: 'practice_bookmark_contest',
@@ -42,12 +42,7 @@ window.PRACTICE_STORIES = [{
         choices: ['A blue heart', 'A green leaf', 'A yellow star', 'A red flower'],
         correct_index: 3
       },
-      {
-        id: 'envelope',
-        prompt: 'Where did Nina put her finished bookmark?',
-        choices: ['In a wooden box', 'Inside a notebook', 'On a table', 'In a blue envelope'],
-        correct_index: 4
-      }
+
     ],
     rating_prompt: 'The sequence of events in the story was easy to follow.'
   }

@@ -5,8 +5,8 @@ window.EXPERIMENT_CONFIG = {
   mode: 'datapipe',
   datapipeExperimentId: 'V8XQC9UrSz5m', // 12-character ID from https://pipe.jspsych.org; set 12 lists in dashboard
 
-  // The four pre-critical segments accumulate as full sentences through "and".
-  // Only the continuation after "and" is word-by-word; other slots show dashes.
+  // The five context sentences accumulate; the sixth is word-by-word.
+  // All six critical-sentence words are timed individually; other slots show dashes.
   fixationMs: 350,
 
   // One required practice narrative before the 36 experimental narratives.
@@ -14,7 +14,7 @@ window.EXPERIMENT_CONFIG = {
   practiceItems: 1,
   breakAfterItems: [12, 24],
 
-  // Present four required multiple-choice questions and one required 1–5 rating.
+  // Present three required multiple-choice questions and one required 1–6 rating.
   // You may change this later after piloting burden/quality.
   includeQuestions: true,
 

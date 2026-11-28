@@ -442,3 +442,13 @@ body:has(.question-sequence) .jspsych-content {
 .intro-panel.main-start-panel .context-body {
   flex: 0 1 auto;
 }
+
+/* Added consent gate: only shown before jsPsych starts. */
+#consent-gate {max-width: 880px; margin: 32px auto; padding: 24px 32px; font: 17px/1.55 Arial,Helvetica,sans-serif; color:#111;}
+#consent-gate h1 {font-size:25px; line-height:1.3;}
+#consent-gate h2 {font-size:22px;}
+#consent-gate h3 {font-size:19px; margin-top:24px;}
+#consent-gate .lead_right {text-align:right;}
+#consent-gate input[type=checkbox] {margin-right:10px;}
+#consent-gate button {margin:14px 14px 14px 0;}
+@media(max-width:720px){#consent-gate{padding:18px; margin:10px auto;}}
