@@ -245,36 +245,34 @@ function minimumSentenceMs(text) {
   return 1000;
 }
 
-// Use the largest readable font that fits ALL five context sentences without
-// scrolling. The hidden all-bold guide guarantees a stable size across the
-// five stages of the same vignette. Apply only to narrative/practice screens;
-// introduction, questions and critical-word screens keep their own styling.
-function fitNarrativeWindow() {
+// Size each vignette to its full five-sentence text, capped at the original
+// 560px window. The guide is then hidden: invisible future sentences must NOT
+// activate the scrollbar on the first sentence. As visible text builds, a
+// scrollbar appears only when the actual displayed sentences need one.
+function sizeNarrativeWindow() {
   const panel = document.querySelector('.story-panel:not(.intro-panel)');
   const body = panel?.querySelector('.context-body');
   const guide = body?.querySelector('.context-size-guide');
   if (!panel || !body || !guide) return;
 
-  body.style.fontSize = '';
-  body.style.flex = '';
+  // Measure the same fixed height at each of the five reading stages, even
+  // on resize; never change the reading font to squeeze in extra sentences.
+  panel.classList.remove('narrative-ready');
   panel.style.height = '';
-  const targetSize = parseFloat(getComputedStyle(body).fontSize);
-  const available = body.getBoundingClientRect().height;
-  // Short, predictable loop; it completes before the participant can respond.
-  let size = targetSize;
-  while (guide.getBoundingClientRect().height > available - 2 && size > 16) {
-    size = Math.max(16, size - 0.5);
-    body.style.fontSize = `${size}px`;
-  }
+  guide.style.display = '';
+  const measuredHeight = Math.ceil(panel.getBoundingClientRect().height);
+  panel.style.height = `${measuredHeight}px`;
+  guide.style.display = 'none';
+  panel.classList.add('narrative-ready');
 
-  // Exceptionally small browser windows cannot show a full vignette at a
-  // comfortable size. Keep the entire text visible and allow only ordinary
-  // PAGE scrolling as the fallback (never an inner text-area scrollbar).
-  if (guide.getBoundingClientRect().height > available - 2) {
-    panel.style.height = 'auto';
-    body.style.flex = '0 0 auto';
-  } else {
-    body.style.flex = '';
+  // When later sentences no longer fit, bring the newest sentence into view
+  // within the reading window; do not move or resize the outer panel.
+  body.scrollTop = 0;
+  const current = body.querySelector('.context-visible .context-current');
+  if (current) {
+    const overflow = current.getBoundingClientRect().bottom -
+      body.getBoundingClientRect().bottom;
+    if (overflow > 0) body.scrollTop = Math.ceil(overflow + 8);
   }
 }
 
@@ -326,11 +324,11 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
         instruction +
         `</div>`,
 
-      // Fit the complete five-sentence vignette in its fixed reading window.
-      // Never use an internal scrollbar or shift earlier sentences upward.
+      // Keep the original compact window fixed. Only visible text can scroll,
+      // and the first sentence never inherits overflow from hidden sentences.
       on_load: () => {
-        fitNarrativeWindow();
-        resizeHandler = () => fitNarrativeWindow();
+        sizeNarrativeWindow();
+        resizeHandler = () => sizeNarrativeWindow();
         window.addEventListener('resize', resizeHandler);
 
         // Capture Space before jsPsych's keyboard listener can accept it.
