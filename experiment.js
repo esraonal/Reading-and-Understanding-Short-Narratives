@@ -671,56 +671,90 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
-function makeIntroTrial() {
-  // First instruction page: task format and controls. The consent form
-  // remains the very first screen, and practice still follows both pages.
+// Reveal one instruction section per Space press without removing earlier text.
+// Three presses reveal the complete page; a fourth press continues.
+function makeCumulativeInstructionTrial(jsPsych, title, sections) {
+  let keyHandler = null;
   return {
-    type: jsPsychHtmlButtonResponse,
-    stimulus: `<div class="reading-panel story-panel intro-panel" style="max-width:860px">` +
-      `<div class="reading-text context-body" style="font-size:22px;line-height:1.45;padding-right:8px">` +
-      `<p style="margin:0 0 18px">In this experiment, you will read <strong>36 vignettes</strong> ` +
-      `(brief stories describing everyday situations). You will first complete a practice vignette, ` +
-      `which you may repeat if needed.</p>` +
-      `<p style="margin:0 0 8px"><strong>How to read each vignette:</strong></p>` +
-      `<p style="margin:0 0 12px">Each vignette has six sentences.</p>` +
-      `<ul style="margin:0 0 18px;padding-left:1.4em">` +
-      `<li style="margin-bottom:10px"><strong>Sentences 1–5:</strong> Press <kbd>Space</kbd> to read each sentence. ` +
-      `The newest sentence appears in bold, while earlier sentences remain visible.</li>` +
-      `<li><strong>Sentence 6:</strong> Read one word at a time. Hidden words appear as three dashes (---). ` +
-      `Press <kbd>Space</kbd> to reveal each word.</li></ul>` +
-      `<p style="margin:0 0 8px"><strong>After each vignette:</strong></p>` +
-      `<p style="margin:0">You will answer four questions, one at a time. Selecting an answer ` +
-      `automatically moves you to the next question. <strong>You cannot return to previous questions.</strong></p>` +
-      `</div></div>`,
-    choices: ['Next'],
-    record_data: false
+    type: jsPsychHtmlKeyboardResponse,
+    choices: 'NO_KEYS',
+    stimulus: `<div class="reading-panel story-panel intro-panel" ` +
+      `style="width:min(94vw,900px);max-width:900px;height:auto;` +
+      `max-height:calc(100dvh - 36px);padding:18px 28px;">` +
+      `<div class="reading-text context-body" id="instruction-body" ` +
+      `style="font-size:20px;line-height:1.35;overflow-y:auto;">` +
+      `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>` +
+      `<div id="instruction-visible" aria-live="polite"></div></div>` +
+      `<div class="reading-instructions" id="instruction-progress">` +
+      `Press <kbd>Space</kbd> to reveal the first section (0 of 3).</div></div>`,
+    record_data: false,
+    on_load: () => {
+      const body = document.getElementById('instruction-body');
+      const visible = document.getElementById('instruction-visible');
+      const progress = document.getElementById('instruction-progress');
+      let shown = 0;
+      keyHandler = event => {
+        if ((event.code !== 'Space' && event.key !== ' ') || event.repeat) return;
+        event.preventDefault();
+        if (shown === sections.length) {
+          document.removeEventListener('keydown', keyHandler);
+          keyHandler = null;
+          jsPsych.finishTrial();
+          return;
+        }
+        visible.insertAdjacentHTML('beforeend',
+          `<section class="instruction-section" style="margin:0 0 16px">${sections[shown]}</section>`);
+        shown += 1;
+        // Keep the newly revealed section in view on smaller displays.
+        if (body) body.scrollTop = body.scrollHeight;
+        progress.innerHTML = shown === sections.length
+          ? 'All instructions are visible. Press <kbd>Space</kbd> to continue.'
+          : `Press <kbd>Space</kbd> to reveal the next section (${shown} of ${sections.length}).`;
+      };
+      document.addEventListener('keydown', keyHandler);
+    },
+    on_finish: () => {
+      if (keyHandler) document.removeEventListener('keydown', keyHandler);
+    }
   };
 }
 
-function makeReadingGuidanceTrial() {
-  // Second instruction page: reading and answering guidance.
-  return {
-    type: jsPsychHtmlButtonResponse,
-    stimulus: `<div class="reading-panel story-panel intro-panel" style="max-width:860px">` +
-      `<div class="reading-text context-body" style="font-size:22px;line-height:1.45;padding-right:8px">` +
-      `<h2 style="font-size:26px;line-height:1.3;margin:0 0 20px">Reading and Answering Questions</h2>` +
-      `<p style="margin:0 0 8px"><strong>While reading:</strong></p>` +
-      `<p style="margin:0 0 24px">Read each vignette naturally, at a comfortable pace. ` +
-      `Try to understand the situation as it unfolds, just as you would when reading a short story.</p>` +
-      `<p style="margin:0 0 8px"><strong>When answering questions:</strong></p>` +
-      `<p style="margin:0 0 14px">Some questions ask about details from the vignette, ` +
-      `while others ask about <strong>how you imagined or interpreted the situation</strong>.</p>` +
-      `<ul style="margin:0 0 20px;padding-left:1.4em">` +
-      `<li style="margin-bottom:10px">Some questions do not have a single correct answer. ` +
-      `We are interested in <strong>your own interpretation</strong>.</li>` +
-      `<li style="margin-bottom:10px">Choose the answer that best reflects what you understood or imagined while reading.</li>` +
-      `<li>If you are unsure, select the answer that seems most appropriate to you.</li></ul>` +
-      `<p style="margin:0">There is no need to overthink your responses. ` +
-      `<strong>Read naturally and answer based on your understanding.</strong></p>` +
-      `</div></div>`,
-    choices: ['Start practice'],
-    record_data: false
-  };
+function makeIntroTrial(jsPsych) {
+  // Page 1: approved exact text, revealed cumulatively in three sections.
+  return makeCumulativeInstructionTrial(jsPsych, 'Experiment Instructions', [
+    `<p style="margin:0 0 12px">In this experiment, you will read <strong>36 vignettes</strong> ` +
+      `(short stories about everyday situations).</p>` +
+      `<p style="margin:0">+ <strong>1 practice vignette</strong>, which you can repeat if needed.</p>`,
+    `<p style="margin:0 0 8px"><strong>How to read each vignette:</strong></p>` +
+      `<ul style="margin:0;padding-left:1.35em">` +
+      `<li>Each vignette has six sentences.</li>` +
+      `<li><strong>Sentences 1–5:</strong> Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
+      `<li><strong>Sentence 6:</strong> Read one word at a time. ` +
+      `Hidden words appear as three dashes (---). Press <kbd>Space</kbd> to advance.</li></ul>`,
+    `<p style="margin:0 0 8px"><strong>After each vignette:</strong></p>` +
+      `<ul style="margin:0;padding-left:1.35em">` +
+      `<li>Answer four questions, one at a time.</li>` +
+      `<li>Selecting an answer automatically moves to the next question.</li>` +
+      `<li>You cannot go back to previous questions.</li></ul>`
+  ]);
+}
+
+function makeReadingGuidanceTrial(jsPsych) {
+  // Page 2: approved reading/answering guidance, also revealed in three sections.
+  return makeCumulativeInstructionTrial(jsPsych, 'Reading and Answering Questions', [
+    `<p style="margin:0 0 8px"><strong>While reading:</strong></p>` +
+      `<ul style="margin:0;padding-left:1.35em">` +
+      `<li>Read naturally and at a comfortable pace.</li>` +
+      `<li>Try to understand the situation as it unfolds.</li></ul>`,
+    `<p style="margin:0 0 8px"><strong>When answering questions:</strong></p>` +
+      `<p style="margin:0 0 8px"><strong>There is no need to overthink your responses.</strong></p>` +
+      `<ul style="margin:0;padding-left:1.35em">` +
+      `<li>Not all questions have a single correct answer. Some ask about ` +
+      `<strong>how you imagined or interpreted the situation</strong>.</li></ul>`,
+    `<ul style="margin:0;padding-left:1.35em">` +
+      `<li>Choose the answer that best reflects your understanding.</li>` +
+      `<li>If unsure, choose the answer that seems most appropriate.</li></ul>`
+  ]);
 }
 
 // The transition from practice to the main task uses the same cumulative
@@ -864,8 +898,8 @@ async function launch() {
     const selected = selectList(rows, assignment.list);
     const ordered = jsPsych.randomization.shuffle(selected);
     const timeline = [];
-    timeline.push(makeIntroTrial());
-    timeline.push(makeReadingGuidanceTrial());
+    timeline.push(makeIntroTrial(jsPsych));
+    timeline.push(makeReadingGuidanceTrial(jsPsych));
     if (NUM_PRACTICE > 0) {
       const practice = PRACTICE_STORIES[0];
       let practiceAttempt = 0;
