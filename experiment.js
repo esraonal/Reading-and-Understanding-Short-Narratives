@@ -245,37 +245,6 @@ function minimumSentenceMs(text) {
   return 1000;
 }
 
-// Size each vignette to its full five-sentence text, capped at the original
-// 560px window. The guide is then hidden: invisible future sentences must NOT
-// activate the scrollbar on the first sentence. As visible text builds, a
-// scrollbar appears only when the actual displayed sentences need one.
-function sizeNarrativeWindow() {
-  const panel = document.querySelector('.story-panel:not(.intro-panel)');
-  const body = panel?.querySelector('.context-body');
-  const guide = body?.querySelector('.context-size-guide');
-  if (!panel || !body || !guide) return;
-
-  // Measure the same fixed height at each of the five reading stages, even
-  // on resize; never change the reading font to squeeze in extra sentences.
-  panel.classList.remove('narrative-ready');
-  panel.style.height = '';
-  guide.style.display = '';
-  const measuredHeight = Math.ceil(panel.getBoundingClientRect().height);
-  panel.style.height = `${measuredHeight}px`;
-  guide.style.display = 'none';
-  panel.classList.add('narrative-ready');
-
-  // When later sentences no longer fit, bring the newest sentence into view
-  // within the reading window; do not move or resize the outer panel.
-  body.scrollTop = 0;
-  const current = body.querySelector('.context-visible .context-current');
-  if (current) {
-    const overflow = current.getBoundingClientRect().bottom -
-      body.getBoundingClientRect().bottom;
-    if (overflow > 0) body.scrollTop = Math.ceil(overflow + 8);
-  }
-}
-
 function makeContextTrials(row, position, assignment, showInstructions = false) {
   // Preserve one timed reading event for EACH of the five context sentences.
   const segments = row.is_practice
@@ -284,11 +253,8 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
 
   // Reserve enough space for all five sentences on every context screen.
   // The guide is invisible; it keeps each narrative's box at one stable height.
-  // Measure a conservative full-length layout: every sentence bold. This
-  // ensures that the text fits regardless of which sentence is currently bold.
-  // The guide remains invisible; participants see the original one-bold rule.
-  const fullContext = segments.map(([, sentence]) =>
-    `<p class="context-sentence context-current">${esc(sentence.trim())}</p>`
+  const fullContext = segments.map(([, sentence], n) =>
+    `<p class="context-sentence${n === segments.length - 1 ? ' context-current' : ''}">${esc(sentence.trim())}</p>`
   ).join('');
 
   return segments.map(([sentenceName, sentence], i) => {
@@ -299,7 +265,6 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
 
     const last = i === segments.length - 1;
     let spaceGate = null;
-    let resizeHandler = null;
 
     // Display Space-key reminders only when requested (e.g., during practice).
     const instruction = showInstructions
@@ -324,12 +289,18 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
         instruction +
         `</div>`,
 
-      // Keep the original compact window fixed. Only visible text can scroll,
-      // and the first sentence never inherits overflow from hidden sentences.
+      // If a particularly long story exceeds the fixed reading window,
+      // scroll only the text area to make the new sentence visible.
+      // Never move the panel.
       on_load: () => {
-        sizeNarrativeWindow();
-        resizeHandler = () => sizeNarrativeWindow();
-        window.addEventListener('resize', resizeHandler);
+        const body = document.querySelector('.context-body');
+        const current = body?.querySelector('.context-current');
+
+        if (body && current) {
+          const overflow = current.getBoundingClientRect().bottom -
+            body.getBoundingClientRect().bottom;
+          if (overflow > 0) body.scrollTop += overflow + 12;
+        }
 
         // Capture Space before jsPsych's keyboard listener can accept it.
         // Early or held-down presses are ignored; the participant must press
@@ -348,9 +319,7 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
       },
       on_finish: () => {
         if (spaceGate) window.removeEventListener('keydown', spaceGate, true);
-        if (resizeHandler) window.removeEventListener('resize', resizeHandler);
         spaceGate = null;
-        resizeHandler = null;
       },
 
       data: {
@@ -707,7 +676,7 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
 // The brief word demo uses the SAME .mw-slot/.mw-current/.mw-masked CSS as the
 // actual critical sentence. Only one word is visible at a time, with fixed
 // three-dash placeholders for every other word.
-function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = [], onSkipToQuestionnaire = null) {
+function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []) {
   let keyHandler = null;
   const titleHTML = title
     ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>`
@@ -738,19 +707,15 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
       titleHTML +
       `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
       `<div class="reading-instructions" id="instruction-progress" ` +
-      `style="height:${onSkipToQuestionnaire ? 90 : 70}px;min-height:${onSkipToQuestionnaire ? 90 : 70}px">` +
+      `style="height:70px;min-height:70px">` +
       `<span id="instruction-status">Press <kbd>Space</kbd> to reveal the first section.</span>` +
       `<button type="button" id="instruction-start-practice" class="jspsych-btn" ` +
-      `style="display:none;font-size:18px;margin:2px 0 !important">Start practice</button>` +
-      (onSkipToQuestionnaire ? `<button type="button" id="instruction-skip-questionnaire" class="jspsych-btn" ` +
-        `style="display:none;font-size:17px;margin:2px 0 2px 12px !important">` +
-        `Skip to final questions (preview)</button>` : ``) + `</div></div>`,
+      `style="display:none;font-size:18px;margin:2px 0 !important">Start practice</button></div></div>`,
     record_data: false,
     on_load: () => {
       const visible = document.getElementById('instruction-visible');
       const progress = document.getElementById('instruction-status');
       const startPractice = document.getElementById('instruction-start-practice');
-      const skipQuestionnaire = document.getElementById('instruction-skip-questionnaire');
       const reserved = Array.from(visible.children);
       const demo = document.getElementById('instruction-demo');
       const demoSlots = demo ? Array.from(demo.querySelectorAll('.mw-slot')) : [];
@@ -772,7 +737,6 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
         if (shown === sections.length) {
           progress.style.display = 'none';
           startPractice.style.display = 'inline-block';
-          if (skipQuestionnaire) skipQuestionnaire.style.display = 'inline-block';
         } else if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
           progress.innerHTML = `Word-by-word demonstration: press <kbd>Space</kbd> ` +
             `to reveal ${demoIndex < 0 ? "the first word" : "the next word"} ` +
@@ -809,15 +773,6 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
         keyHandler = null;
         jsPsych.finishTrial();
       });
-      // Researcher-only preview, enabled by ?preview_questions=1. Not shown
-      // to participants or included in their normal experiment timeline.
-      if (skipQuestionnaire) skipQuestionnaire.addEventListener('click', () => {
-        if (shown !== sections.length) return;
-        onSkipToQuestionnaire();
-        document.removeEventListener('keydown', keyHandler);
-        keyHandler = null;
-        jsPsych.finishTrial();
-      });
     },
     on_finish: () => {
       if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -826,7 +781,7 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
   };
 }
 
-function makeIntroTrial(jsPsych, onSkipToQuestionnaire = null) {
+function makeIntroTrial(jsPsych) {
   // Single cumulative instruction page. Each line has its own reserved space.
   // The demo follows the real word-by-word masking procedure; no word is
   // visible before its first Space press.
@@ -877,297 +832,7 @@ function makeIntroTrial(jsPsych, onSkipToQuestionnaire = null) {
     `<p style="margin:0;line-height:1.24">Before we begin, ` +
       `you need to do at least <strong>1 practice vignette</strong>, ` +
       `which you can repeat if needed.</p>`
-  ], demonstration, onSkipToQuestionnaire);
-}
-
-// Final questionnaire: three button-driven pages after all 36 vignettes.
-// Radio values, ordinal codes and answer times are included in the same
-// jsPsych dataset as the reading trials; DataPipe submits it when the timeline ends.
-const END_SURVEY_STYLES = `<style>
-    body:has(#end-survey) .jspsych-content-wrapper {
-      height:auto!important;min-height:100dvh!important;
-      align-items:safe center!important;justify-content:center!important;
-    }
-    body:has(#end-survey) .jspsych-content {
-      width:min(94vw,940px)!important;max-width:940px!important;
-      margin:24px auto!important;
-    }
-    #end-survey {box-sizing:border-box;width:100%;background:#fff;
-      border:1px solid #d8d8d8;border-radius:7px;text-align:left;
-      padding:clamp(22px,3.3vw,36px);font-family:Arial,Helvetica,sans-serif;
-      color:#111;}
-    #end-survey .end-survey-progress {font-size:15px;color:#555;margin:0 0 12px;}
-    #end-survey h2 {font-size:clamp(25px,3vw,32px);margin:0 0 28px;line-height:1.25;}
-    #end-survey .end-survey-question {border:0;border-bottom:1px solid #eee;
-      margin:0 0 24px;padding:0 0 24px;min-width:0;}
-    #end-survey .end-survey-question legend {font-size:clamp(21px,2.3vw,25px);
-      font-weight:600;line-height:1.4;margin-bottom:16px;width:100%;}
-    #end-survey .end-survey-choices {display:grid;gap:9px;}
-    #end-survey .end-survey-option {display:flex;gap:12px;align-items:flex-start;
-      width:fit-content;max-width:100%;font-size:clamp(18px,2vw,21px);
-      line-height:1.4;cursor:pointer;padding:4px 0;}
-    #end-survey .end-survey-option input {flex:none;width:19px;height:19px;
-      margin:4px 0 0;accent-color:#222;cursor:pointer;}
-    #end-survey .end-survey-next {display:block;margin:16px 0 0 auto;
-      font:bold 19px Arial,Helvetica,sans-serif;background:#253f65;color:#fff;
-      border:0;border-radius:6px;padding:13px 24px;cursor:pointer;}
-    #end-survey .end-survey-next:focus-visible {outline:3px solid #608fdd;outline-offset:3px;}
-    @media(max-width:420px) {#end-survey h2 {margin-bottom:20px;}
-      #end-survey .end-survey-question {margin-bottom:18px;padding-bottom:17px;}}
-  </style>`;
-
-function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
-  const lastPage = pageNumber === 3;
-  const fields = spec.questions.map((question) => {
-    const options = question.answers.map((label, i) =>
-      `<label class="end-survey-option"><input type="radio" ` +
-      `name="${esc(question.key)}" value="${i + 1}" ` +
-      `${i === 0 ? 'required' : ''}><span>${esc(label)}</span></label>`
-    ).join('');
-    return `<fieldset class="end-survey-question">` +
-      `<legend>${esc(question.prompt)}</legend>` +
-      `<div class="end-survey-choices">${options}</div></fieldset>`;
-  }).join('');
-  const style = END_SURVEY_STYLES;
-  return {
-    type: jsPsychHtmlKeyboardResponse,
-    choices: 'NO_KEYS',
-    stimulus: style +
-      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
-      `<h2>${esc(spec.title)}</h2><form id="end-survey-form">${fields}` +
-      `<button class="end-survey-next" type="submit">${lastPage ? 'Submit Response' : 'Next Section'}</button>` +
-      `</form></main>`,
-    data: {
-      task: lastPage ? 'completion' : 'post_reading_questionnaire',
-      phase: lastPage ? 'end' : spec.phase,
-      questionnaire_section: spec.phase,
-      questionnaire_page: pageNumber,
-      ...(lastPage ? {completed: true} : {})
-    },
-    on_load: () => {
-      const form = document.getElementById('end-survey-form');
-      const started = performance.now();
-      const answerTimes = Object.create(null);
-      let submitted = false;
-      form.addEventListener('change', event => {
-        const name = event.target?.name;
-        if (name && spec.questions.some(q => q.key === name)) {
-          answerTimes[name] = Math.round(performance.now() - started);
-        }
-      });
-      form.addEventListener('submit', event => {
-        event.preventDefault();
-        if (submitted || !form.reportValidity()) return;
-        const data = {
-          task: lastPage ? 'completion' : 'post_reading_questionnaire',
-          phase: lastPage ? 'end' : spec.phase,
-          questionnaire_section: spec.phase,
-          questionnaire_page: pageNumber,
-          ...(lastPage ? {completed: true} : {}),
-          questionnaire_page_rt_ms: Math.round(performance.now() - started)
-        };
-        for (const question of spec.questions) {
-          const selected = form.querySelector(`input[name="${question.key}"]:checked`);
-          if (!selected) return;
-          const rating = Number(selected.value);
-          data[question.key] = question.answers[rating - 1];
-          data[`${question.key}_code`] = rating;
-          data[`${question.key}_rt_ms`] = answerTimes[question.key] ?? null;
-        }
-        submitted = true;
-        form.querySelector('button[type="submit"]').disabled = true;
-        jsPsych.finishTrial(data);
-      });
-    }
-  };
-}
-
-// Section 2 is still one questionnaire page, but its two imagery tasks
-// appear in sequence. Each has a Ready button followed by a full 5-second
-// imagination interval BEFORE its rating question and answers are displayed.
-// Buttons (not Space) control every transition. The ratings are submitted in
-// one trial, retaining the original field names for DataPipe CSV analyses.
-function makePostExperimentImageryTrial(jsPsych, spec, pageNumber) {
-  const IMAGINE_MS = 5000;
-  const extraStyles = `<style>
-    #end-survey .imagery-prompt {font-size:clamp(21px,2.3vw,25px);
-      font-weight:600;line-height:1.4;margin:0 0 22px;}
-    #end-survey .imagery-helper {font-size:clamp(17px,1.9vw,20px);
-      line-height:1.5;margin:0 0 26px;color:#444;}
-    #end-survey .imagery-step {font-size:16px;color:#555;margin:0 0 20px;}
-    #end-survey .imagery-activity {font-size:clamp(20px,2.2vw,24px);
-      line-height:1.4;font-weight:600;margin:0 0 20px;}
-    #end-survey .end-survey-question {padding-top:4px;}
-    #end-survey .end-survey-next:disabled {opacity:.6;cursor:default;}
-  </style>`;
-  return {
-    type: jsPsychHtmlKeyboardResponse,
-    choices: 'NO_KEYS',
-    stimulus: END_SURVEY_STYLES + extraStyles +
-      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
-      `<h2>${esc(spec.title)}</h2><div id="imagery-step" aria-live="polite"></div></main>`,
-    data: {
-      task: 'post_reading_questionnaire',
-      phase: spec.phase,
-      questionnaire_section: spec.phase,
-      questionnaire_page: pageNumber
-    },
-    on_load: () => {
-      const host = document.getElementById('imagery-step');
-      const started = performance.now();
-      const answers = Object.create(null);
-      let questionIndex = 0;
-      let pendingTimer = null;
-      let state = 'ready';
-      let promptShownAt = started;
-      let readyAt = null;
-      let ratingShownAt = null;
-      let selectedAt = null;
-      let actualImaginingMs = null;
-
-      const stepLabel = () => `<p class="imagery-step">${questionIndex + 1} of 2 imagery tasks</p>`;
-      const button = (label) => `<button class="end-survey-next" type="button" id="imagery-action">${label}</button>`;
-      const prompt = () => `<p class="imagery-prompt">${esc(spec.questions[questionIndex].prompt)}</p>`;
-      const currentKey = () => spec.questions[questionIndex].key;
-
-      function showReady() {
-        state = 'ready';
-        promptShownAt = performance.now();
-        host.innerHTML = stepLabel() + prompt() +
-          `<p class="imagery-helper">When you're ready, select Ready. ` +
-          `You will then have 5 seconds to imagine it before answering.</p>` + button('Ready');
-        document.getElementById('imagery-action').addEventListener('click', startImagining);
-      }
-
-      function startImagining() {
-        if (state !== 'ready') return;
-        state = 'imagining';
-        readyAt = performance.now();
-        answers[`${currentKey()}_ready_rt_ms`] = Math.round(readyAt - promptShownAt);
-        // The rating and all response options remain absent during this period.
-        host.innerHTML = stepLabel() + prompt() +
-          `<p class="imagery-activity" role="status">Imagine it now.</p>`;
-        pendingTimer = setTimeout(() => {
-          pendingTimer = null;
-          if (state !== 'imagining') return;
-          actualImaginingMs = Math.round(performance.now() - readyAt);
-          showRating();
-        }, IMAGINE_MS);
-      }
-
-      function showRating() {
-        state = 'rating';
-        ratingShownAt = performance.now();
-        selectedAt = null;
-        const q = spec.questions[questionIndex];
-        const choices = q.answers.map((answer,i) =>
-          `<label class="end-survey-option"><input type="radio" name="${esc(q.key)}" ` +
-          `value="${i + 1}" ${i === 0 ? 'required' : ''}>` +
-          `<span>${esc(answer)}</span></label>`).join('');
-        host.innerHTML = stepLabel() + prompt() +
-          `<form id="imagery-rating-form"><fieldset class="end-survey-question">` +
-          `<legend>${esc(q.ratingPrompt)}</legend>` +
-          `<div class="end-survey-choices">${choices}</div></fieldset>` +
-          `<button class="end-survey-next" type="submit">` +
-          `${questionIndex === 0 ? 'Next Imagery Prompt' : 'Next Section'}</button></form>`;
-        const form = document.getElementById('imagery-rating-form');
-        form.addEventListener('change', event => {
-          if (event.target?.name === q.key) selectedAt = performance.now();
-        });
-        form.addEventListener('submit', event => {
-          event.preventDefault();
-          if (state !== 'rating' || !form.reportValidity()) return;
-          const input = form.querySelector(`input[name="${q.key}"]:checked`);
-          if (!input) return;
-          const code = Number(input.value);
-          if (!Number.isInteger(code) || code < 1 || code > q.answers.length) return;
-          answers[q.key] = q.answers[code - 1];
-          answers[`${q.key}_code`] = code;
-          answers[`${q.key}_rt_ms`] = Math.round((selectedAt ?? performance.now()) - ratingShownAt);
-          answers[`${q.key}_imagination_ms`] = actualImaginingMs;
-          state = 'transition';
-          form.querySelector('button[type="submit"]').disabled = true;
-          if (questionIndex === spec.questions.length - 1) {
-            if (pendingTimer !== null) clearTimeout(pendingTimer);
-            jsPsych.finishTrial({
-              task: 'post_reading_questionnaire',
-              phase: spec.phase,
-              questionnaire_section: spec.phase,
-              questionnaire_page: pageNumber,
-              questionnaire_page_rt_ms: Math.round(performance.now() - started),
-              ...answers
-            });
-          } else {
-            questionIndex += 1;
-            showReady();
-          }
-        });
-      }
-      showReady();
-    }
-  };
-}
-
-function makePostExperimentQuestionnaire(jsPsych) {
-  const specifications = [
-    {
-      title: 'Language Background', phase: 'language_background',
-      questions: [
-        {key: 'language_background', prompt: 'Which best describes your language background?', answers: [
-          'English is my only first language.',
-          'English is one of my first languages.',
-          'I learned English after acquiring another language.',
-          'Prefer not to answer.'
-        ]},
-        {key: 'english_reading_proficiency', prompt: 'How would you rate your English reading proficiency?', answers: [
-          'Beginner', 'Fair', 'Good', 'Very good', 'Excellent', 'Prefer not to answer.'
-        ]}
-      ]
-    },
-    {
-      title: 'Visual and Auditory Imagery', phase: 'visual_auditory_imagery',
-      questions: [
-        {key: 'visual_imagery_clarity',
-          prompt: 'Think of your bedroom. Try to imagine what it looks like in as much detail as possible.',
-          ratingPrompt: 'How clearly can you see your bedroom in your mind?',
-          answers: [
-            'No visual image at all; I only know what my bedroom looks like.',
-            'Very faint or vague.',
-            'Moderately clear.',
-            'Clear and vivid.',
-            'As vivid as actually seeing it.'
-          ]},
-        {key: 'auditory_imagery_clarity',
-          prompt: 'Think of your favorite song. Try to imagine what it sounds like in as much detail as possible.',
-          ratingPrompt: 'How clearly can you hear the song in your mind?',
-          answers: [
-            'No auditory image at all.',
-            'Very faint or vague.',
-            'Moderately clear.',
-            'Clear and vivid.',
-            'As vivid as actually hearing it.'
-          ]}
-      ]
-    },
-    {
-      title: 'Attention and Reading Experience', phase: 'attention_reading',
-      questions: [
-        {key: 'mind_wandering',
-          prompt: 'During the reading experiment, how often did your mind wander?',
-          answers: ['Never', 'Rarely', 'Sometimes', 'Often', 'Very often']},
-        {key: 'attention_difficulty',
-          prompt: 'How difficult was it to maintain your attention throughout the experiment?',
-          answers: [
-            'Not at all difficult', 'Slightly difficult', 'Moderately difficult',
-            'Very difficult', 'Extremely difficult'
-          ]}
-      ]
-    }
-  ];
-  return specifications.map((spec, index) =>
-    spec.phase === 'visual_auditory_imagery'
-      ? makePostExperimentImageryTrial(jsPsych, spec, index + 1)
-      : makePostExperimentQuestionnaireTrial(jsPsych, spec, index + 1));
+  ], demonstration);
 }
 
 function makeTextTrial(html) {
@@ -1212,18 +877,14 @@ async function launch() {
     ]);
     validateData(rows, questions);
     validatePractice(PRACTICE_STORIES, rows);
-    // A URL-gated researcher preview must not consume a DataPipe allocation.
-    const previewQuestionnaire = new URLSearchParams(window.location.search).get('preview_questions') === '1';
-    const assignment = previewQuestionnaire ? {list:0, allocation_slot:null} : await getAssignment();
+    const assignment = await getAssignment();
     const qMap = new Map(questions.map(q => [q.item_id, q]));
     const pid = crypto.randomUUID();
     const prolificPid = new URLSearchParams(window.location.search).get('PROLIFIC_PID') || '';
-    const useDataPipe = CONFIG.mode === 'datapipe' && !previewQuestionnaire;
+    const useDataPipe = CONFIG.mode === 'datapipe';
     const jsPsych = initJsPsych({
       on_finish: function() {
-        if (previewQuestionnaire) {
-          document.body.innerHTML = '<div id="boot-status">Questionnaire preview complete. No data was uploaded or downloaded.</div>';
-        } else if (!useDataPipe) {
+        if (!useDataPipe) {
           jsPsych.data.get().localSave('csv', `pilot_${pid}_list${assignment.list}.csv`);
           document.body.innerHTML = '<div id="boot-status">Pilot complete. Your CSV should download now.</div>';
         } else if (CONFIG.prolificCompletionUrl) {
@@ -1238,12 +899,7 @@ async function launch() {
           filename: () => `${pid}.csv`,
           done_message: '<p>Thank you. Your responses have been saved. You may close this tab.</p>',
           on_save: result => {
-            if (!result.ok) {
-              console.error('DataPipe reported that the upload was not completed.', result);
-              document.body.innerHTML = '<main role="alert" style="max-width:700px;margin:12vh auto;padding:24px;font:21px/1.5 Arial,sans-serif">' +
-                '<strong>We could not confirm that your responses were saved.</strong> ' +
-                'Please contact the researcher before closing this page.</main>';
-            }
+            if (!result.ok) console.error('DataPipe reported that the upload was not completed.', result);
           }
         }
       }] : []
@@ -1259,10 +915,7 @@ async function launch() {
     const selected = selectList(rows, assignment.list);
     const ordered = jsPsych.randomization.shuffle(selected);
     const timeline = [];
-    let skipToQuestionnaire = false;
-    timeline.push(makeIntroTrial(jsPsych, previewQuestionnaire
-      ? () => { skipToQuestionnaire = true; } : null));
-    const readingTimeline = [];
+    timeline.push(makeIntroTrial(jsPsych));
     if (NUM_PRACTICE > 0) {
       const practice = PRACTICE_STORIES[0];
       let practiceAttempt = 0;
@@ -1298,8 +951,8 @@ async function launch() {
         ];
       }
       let repeatPractice = false;
-      readingTimeline.push(...buildPracticeRound());
-      readingTimeline.push({
+      timeline.push(...buildPracticeRound());
+      timeline.push({
         type: jsPsychHtmlButtonResponse,
         stimulus: '<div class="practice-choice"><p>Practice complete.</p>' +
           '<p>You can repeat the practice narrative or start the experiment.</p></div>',
@@ -1312,35 +965,31 @@ async function launch() {
           repeatPractice = data.response === 0;
         }
       });
-      readingTimeline.push({
+      timeline.push({
         timeline: buildPracticeRound(),
         conditional_function: () => repeatPractice
       });
     }
     for (const [i, row] of ordered.entries()) {
       const position = i + 1;
-      readingTimeline.push({type:jsPsychHtmlKeyboardResponse, stimulus:'<div style="font-size:46px">+</div>',
+      timeline.push({type:jsPsychHtmlKeyboardResponse, stimulus:'<div style="font-size:46px">+</div>',
         choices:'NO_KEYS', trial_duration:CONFIG.fixationMs, record_data:false});
-      readingTimeline.push(...makeContextTrials(row, position, assignment, false));
-      readingTimeline.push(...makeWordTrials(row, position, assignment));
-      if (CONFIG.includeQuestions) readingTimeline.push(...makeQuestionTrials(row, qMap.get(row.item_id), position, assignment, jsPsych));
+      timeline.push(...makeContextTrials(row, position, assignment, false));
+      timeline.push(...makeWordTrials(row, position, assignment));
+      if (CONFIG.includeQuestions) timeline.push(...makeQuestionTrials(row, qMap.get(row.item_id), position, assignment, jsPsych));
       if ([9, 18, 27].includes(position)) {
-        readingTimeline.push(makeTextTrial(`Break ${position / 9} of 3. ` +
+        timeline.push(makeTextTrial(`Break ${position / 9} of 3. ` +
           `You have completed ${position} of ${NUM_ITEMS} narratives. ` +
           'You may take a break for as long as you need before continuing.'));
       }
     }
-    // Each post-experiment section is a single page with two questions.
-    // The final Submit Response button ends the experiment and triggers the
-    // existing DataPipe extension's automatic complete-dataset submission.
-    // Keep the regular participant timeline completely unchanged. Only the
-    // researcher preview can skip the practice and 36-vignette block.
-    if (previewQuestionnaire) {
-      timeline.push({timeline: readingTimeline, conditional_function: () => !skipToQuestionnaire});
-    } else {
-      timeline.push(...readingTimeline);
-    }
-    timeline.push(...makePostExperimentQuestionnaire(jsPsych));
+    timeline.push({
+      type:jsPsychHtmlKeyboardResponse,
+      stimulus:'<div class="reading-panel"><div class="reading-text">You have finished the reading task. Thank you.</div>' +
+        '<div class="reading-instructions">Press <kbd>Space</kbd> to submit your responses.</div></div>',
+      choices:[' '], wait_for_key_release:true,
+      data:{task:'completion', phase:'end', completed:true}
+    });
     document.getElementById('boot-status')?.remove();
     jsPsych.run(timeline);
   } catch (error) {
