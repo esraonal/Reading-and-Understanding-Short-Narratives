@@ -821,7 +821,7 @@ function makeIntroTrial(jsPsych) {
       `color:#b91c1c;font-size:clamp(24px,2.65vw,27px);line-height:1.15;` +
       `font-weight:700">There is no need to overthink your responses.</li></ul>`,
       gapAfter: 16},
-    `<br><p style="margin:0;line-height:1.24">Before we begin, ` +
+    `<p style="margin:0;line-height:1.24">Before we begin, ` +
       `you need to do at least <strong>1 practice vignette</strong>, ` +
       `which you can repeat if needed.</p>`
   ], demonstration);
