@@ -671,31 +671,29 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
-// Keep the entire instruction panel and all section positions fixed.
-// Three Space presses reveal sections in their reserved positions. A fourth advances.
+// Use the ORIGINAL fixed-size .intro-panel defined in style.css, rather than
+// overriding its height/width/padding inline. Each section is present from the
+// start but invisible until its Space press, so revealing it cannot resize the
+// panel or shift any text that is already on screen.
 function makeCumulativeInstructionTrial(jsPsych, title, sections) {
   let keyHandler = null;
   const titleHTML = title
-    ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px;min-height:31.2px">${esc(title)}</h2>`
-    : `<div aria-hidden="true" style="height:47.2px"></div>`;
+    ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>`
+    : '';
   const reservedSections = sections.map(section =>
     `<section class="instruction-section" aria-hidden="true" ` +
-    `style="margin:0 0 16px;visibility:hidden">${section}</section>`
+    `style="visibility:hidden;margin:0 0 16px">${section}</section>`
   ).join('');
   return {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
-    stimulus: `<div class="reading-panel story-panel intro-panel" ` +
-      `style="width:min(94vw,900px);max-width:900px;` +
-      `height:min(82dvh,600px);max-height:calc(100dvh - 24px);` +
-      `padding:18px 28px;">` +
+    stimulus: `<div class="reading-panel story-panel intro-panel">` +
       `<div class="reading-text context-body" id="instruction-body" ` +
-      `style="font-size:20px;line-height:1.35;overflow-y:auto;` +
-      `scrollbar-gutter:stable;">` +
+      `style="font-size:20px;line-height:1.35;scrollbar-gutter:stable">` +
       titleHTML +
       `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
       `<div class="reading-instructions" id="instruction-progress" ` +
-      `style="height:63px;min-height:63px;">` +
+      `style="height:63px;min-height:63px">` +
       `Press <kbd>Space</kbd> to reveal the first section (0 of 3).</div></div>`,
     record_data: false,
     on_load: () => {
@@ -712,8 +710,8 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections) {
           jsPsych.finishTrial();
           return;
         }
-        // Reveal rather than append: the box height, positions and line wraps
-        // remain identical at all stages, even for multi-line bullet points.
+        // Visibility does not affect layout: the panel and all text positions
+        // remain the same on every Space press.
         reserved[shown].style.visibility = 'visible';
         reserved[shown].removeAttribute('aria-hidden');
         shown += 1;
@@ -737,9 +735,8 @@ function makeIntroTrial(jsPsych) {
       `<p style="margin:0">+ <strong>1 practice vignette</strong>, which you can repeat if needed.</p>`,
     `<p style="margin:0 0 8px"><strong>How to read each vignette:</strong></p>` +
       `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Each vignette has six sentences.</li>` +
-      `<li><strong>Sentences 1–5:</strong> Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
-      `<li><strong>Sentence 6:</strong> Read one word at a time. ` +
+      `<li>Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
+      `<li><strong>Final sentence:</strong> Read one word at a time. ` +
       `Hidden words appear as three dashes (---). Press <kbd>Space</kbd> to advance.</li></ul>`,
     `<p style="margin:0 0 8px"><strong>After each vignette:</strong></p>` +
       `<ul style="margin:0;padding-left:1.35em">` +
