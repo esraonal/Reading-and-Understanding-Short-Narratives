@@ -728,39 +728,35 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections) {
 }
 
 function makeIntroTrial(jsPsych) {
-  // Page 1: approved exact text, revealed cumulatively in three sections.
+  // Page 1: reading instructions, revealed cumulatively in three stable sections.
   return makeCumulativeInstructionTrial(jsPsych, 'Experiment Instructions', [
     `<p style="margin:0 0 12px">In this experiment, you will read <strong>36 vignettes</strong> ` +
       `(short stories about everyday situations).</p>` +
       `<p style="margin:0">+ <strong>1 practice vignette</strong>, which you can repeat if needed.</p>`,
-    `<p style="margin:0 0 8px"><strong>How to read each vignette:</strong></p>` +
-      `<ul style="margin:0;padding-left:1.35em">` +
+    `<ul style="margin:0;padding-left:1.35em">` +
       `<li>Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
       `<li><strong>Final sentence:</strong> Read one word at a time. ` +
       `Hidden words appear as three dashes (---). Press <kbd>Space</kbd> to advance.</li></ul>`,
-    `<p style="margin:0 0 8px"><strong>After each vignette:</strong></p>` +
-      `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Answer four questions, one at a time.</li>` +
-      `<li>Selecting an answer automatically moves to the next question.</li>` +
-      `<li>You cannot go back to previous questions.</li></ul>`
+    `<ul style="margin:0;padding-left:1.35em">` +
+      `<li><strong>Read naturally and at a comfortable pace.</strong> ` +
+      `Try to understand the situation as it unfolds.</li></ul>`
   ]);
 }
 
 function makeReadingGuidanceTrial(jsPsych) {
-  // Page 2: approved reading/answering guidance, also revealed in three sections.
+  // Page 2: questions only, with a large red opening sentence; no page title.
+  // Each section is reserved in the fixed-size window before it is revealed.
   return makeCumulativeInstructionTrial(jsPsych, '', [
-    `<p style="margin:0 0 8px"><strong>While reading:</strong></p>` +
-      `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Read naturally and at a comfortable pace.</li>` +
-      `<li>Try to understand the situation as it unfolds.</li></ul>`,
-    `<p style="margin:0 0 8px"><strong>When answering questions:</strong></p>` +
-      `<p style="margin:0 0 8px"><strong>There is no need to overthink your responses.</strong></p>` +
-      `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Not all questions have a single correct answer. Some ask about ` +
-      `<strong>how you imagined or interpreted the situation</strong>.</li></ul>`,
-    `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Choose the answer that best reflects your understanding.</li>` +
-      `<li>If unsure, choose the answer that seems most appropriate.</li></ul>`
+    `<p style="margin:0 0 14px;color:#b91c1c;font-size:30px;line-height:1.3;` +
+      `font-weight:700">There is no need to overthink your responses.</p>` +
+      `<p style="margin:0;font-size:22px;line-height:1.4">` +
+      `We are interested in how you naturally understand and imagine each situation.</p>`,
+    `<ul style="margin:0;padding-left:1.35em;font-size:22px;line-height:1.4">` +
+      `<li>Answer <strong>four</strong> questions, one at a time.</li>` +
+      `<li>No right or wrong answers for some questions.</li></ul>`,
+    `<ul style="margin:0;padding-left:1.35em;font-size:22px;line-height:1.4">` +
+      `<li>Choose the answer that best matches your understanding.</li>` +
+      `<li>If unsure, choose what seems most appropriate.</li></ul>`
   ]);
 }
 
