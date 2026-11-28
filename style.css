@@ -452,3 +452,120 @@ body:has(.question-sequence) .jspsych-content {
 #consent-gate input[type=checkbox] {margin-right:10px;}
 #consent-gate button {margin:14px 14px 14px 0;}
 @media(max-width:720px){#consent-gate{padding:18px; margin:10px auto;}}
+
+/* Narrative reading only: fixed, viewport-sized panel without an internal
+   scrollbar. The complete five-sentence guide determines a stable font size. */
+body:has(.story-panel:not(.intro-panel)) .jspsych-content {
+  width: min(96vw, 1150px);
+  max-width: 1150px;
+}
+.story-panel:not(.intro-panel) {
+  height: min(88dvh, 780px);
+  max-height: none;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-body {
+  font-size: 30px;
+  line-height: 1.36;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-sentence {
+  margin-bottom: .42em;
+}
+@media (max-width: 720px) {
+  .story-panel:not(.intro-panel) {
+    height: min(92dvh, 760px);
+  }
+  .story-panel:not(.intro-panel) .context-body {
+    font-size: 23px;
+    line-height: 1.34;
+  }
+}
+@media (max-width: 380px) {
+  .story-panel:not(.intro-panel) {
+    height: 96dvh;
+    padding: 12px 14px;
+  }
+  .story-panel:not(.intro-panel) .item-counter {
+    margin-bottom: 6px;
+  }
+}
+
+/* Narrative reading only: fixed, viewport-sized panel without an internal
+   scrollbar. The complete five-sentence guide determines a stable font size. */
+body:has(.story-panel:not(.intro-panel)) .jspsych-content {
+  width: min(96vw, 1150px);
+  max-width: 1150px;
+}
+.story-panel:not(.intro-panel) {
+  height: min(88dvh, 780px);
+  max-height: none;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-body {
+  font-size: 30px;
+  line-height: 1.36;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-sentence {
+  margin-bottom: .42em;
+}
+@media (max-width: 720px) {
+  .story-panel:not(.intro-panel) {
+    height: min(92dvh, 760px);
+  }
+  .story-panel:not(.intro-panel) .context-body {
+    font-size: 23px;
+    line-height: 1.34;
+  }
+}
+@media (max-width: 380px) {
+  .story-panel:not(.intro-panel) {
+    height: 96dvh;
+    padding: 12px 14px;
+  }
+  .story-panel:not(.intro-panel) .item-counter {
+    margin-bottom: 6px;
+  }
+}
+
+/* Narrative reading only: fixed, viewport-sized panel without an internal
+   scrollbar. The complete five-sentence guide determines a stable font size. */
+body:has(.story-panel:not(.intro-panel)) .jspsych-content {
+  width: min(96vw, 1150px);
+  max-width: 1150px;
+}
+.story-panel:not(.intro-panel) {
+  height: min(88dvh, 780px);
+  max-height: none;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-body {
+  font-size: 30px;
+  line-height: 1.36;
+  overflow: visible;
+}
+.story-panel:not(.intro-panel) .context-sentence {
+  margin-bottom: .42em;
+}
+.story-panel:not(.intro-panel) .context-sentence:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 720px) {
+  .story-panel:not(.intro-panel) {
+    height: min(92dvh, 760px);
+  }
+  .story-panel:not(.intro-panel) .context-body {
+    font-size: 23px;
+    line-height: 1.34;
+  }
+}
+@media (max-width: 380px) {
+  .story-panel:not(.intro-panel) {
+    height: 96dvh;
+    padding: 12px 14px;
+  }
+  .story-panel:not(.intro-panel) .item-counter {
+    margin-bottom: 6px;
+  }
+}

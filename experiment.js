@@ -245,6 +245,39 @@ function minimumSentenceMs(text) {
   return 1000;
 }
 
+// Use the largest readable font that fits ALL five context sentences without
+// scrolling. The hidden all-bold guide guarantees a stable size across the
+// five stages of the same vignette. Apply only to narrative/practice screens;
+// introduction, questions and critical-word screens keep their own styling.
+function fitNarrativeWindow() {
+  const panel = document.querySelector('.story-panel:not(.intro-panel)');
+  const body = panel?.querySelector('.context-body');
+  const guide = body?.querySelector('.context-size-guide');
+  if (!panel || !body || !guide) return;
+
+  body.style.fontSize = '';
+  body.style.flex = '';
+  panel.style.height = '';
+  const targetSize = parseFloat(getComputedStyle(body).fontSize);
+  const available = body.getBoundingClientRect().height;
+  // Short, predictable loop; it completes before the participant can respond.
+  let size = targetSize;
+  while (guide.getBoundingClientRect().height > available - 2 && size > 16) {
+    size = Math.max(16, size - 0.5);
+    body.style.fontSize = `${size}px`;
+  }
+
+  // Exceptionally small browser windows cannot show a full vignette at a
+  // comfortable size. Keep the entire text visible and allow only ordinary
+  // PAGE scrolling as the fallback (never an inner text-area scrollbar).
+  if (guide.getBoundingClientRect().height > available - 2) {
+    panel.style.height = 'auto';
+    body.style.flex = '0 0 auto';
+  } else {
+    body.style.flex = '';
+  }
+}
+
 function makeContextTrials(row, position, assignment, showInstructions = false) {
   // Preserve one timed reading event for EACH of the five context sentences.
   const segments = row.is_practice
@@ -253,8 +286,11 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
 
   // Reserve enough space for all five sentences on every context screen.
   // The guide is invisible; it keeps each narrative's box at one stable height.
-  const fullContext = segments.map(([, sentence], n) =>
-    `<p class="context-sentence${n === segments.length - 1 ? ' context-current' : ''}">${esc(sentence.trim())}</p>`
+  // Measure a conservative full-length layout: every sentence bold. This
+  // ensures that the text fits regardless of which sentence is currently bold.
+  // The guide remains invisible; participants see the original one-bold rule.
+  const fullContext = segments.map(([, sentence]) =>
+    `<p class="context-sentence context-current">${esc(sentence.trim())}</p>`
   ).join('');
 
   return segments.map(([sentenceName, sentence], i) => {
@@ -265,6 +301,7 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
 
     const last = i === segments.length - 1;
     let spaceGate = null;
+    let resizeHandler = null;
 
     // Display Space-key reminders only when requested (e.g., during practice).
     const instruction = showInstructions
@@ -289,18 +326,12 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
         instruction +
         `</div>`,
 
-      // If a particularly long story exceeds the fixed reading window,
-      // scroll only the text area to make the new sentence visible.
-      // Never move the panel.
+      // Fit the complete five-sentence vignette in its fixed reading window.
+      // Never use an internal scrollbar or shift earlier sentences upward.
       on_load: () => {
-        const body = document.querySelector('.context-body');
-        const current = body?.querySelector('.context-current');
-
-        if (body && current) {
-          const overflow = current.getBoundingClientRect().bottom -
-            body.getBoundingClientRect().bottom;
-          if (overflow > 0) body.scrollTop += overflow + 12;
-        }
+        fitNarrativeWindow();
+        resizeHandler = () => fitNarrativeWindow();
+        window.addEventListener('resize', resizeHandler);
 
         // Capture Space before jsPsych's keyboard listener can accept it.
         // Early or held-down presses are ignored; the participant must press
@@ -319,7 +350,9 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
       },
       on_finish: () => {
         if (spaceGate) window.removeEventListener('keydown', spaceGate, true);
+        if (resizeHandler) window.removeEventListener('resize', resizeHandler);
         spaceGate = null;
+        resizeHandler = null;
       },
 
       data: {
