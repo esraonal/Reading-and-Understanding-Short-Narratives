@@ -693,9 +693,17 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
   return {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
-    stimulus: `<div class="reading-panel story-panel intro-panel">` +
+    stimulus: `<style>` +
+      `body:has(#instruction-body) .jspsych-content-wrapper{` +
+      `height:auto!important;min-height:100dvh!important;` +
+      `align-items:safe center!important;justify-content:center!important}` +
+      `body:has(#instruction-body) .jspsych-content{margin:18px auto!important}` +
+      `</style>` +
+      `<div class="reading-panel story-panel intro-panel" ` +
+      `style="height:auto;max-height:none;overflow:visible">` +
       `<div class="reading-text context-body" id="instruction-body" ` +
-      `style="font-size:clamp(19px,2.1vw,21px);line-height:1.24;scrollbar-gutter:stable">` +
+      `style="font-size:clamp(19px,2.1vw,21px);line-height:1.24;` +
+      `overflow:visible;flex:0 0 auto;min-height:auto">` +
       titleHTML +
       `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
       `<div class="reading-instructions" id="instruction-progress" ` +
@@ -820,7 +828,7 @@ function makeIntroTrial(jsPsych) {
     {html: `<ul style="${bulletStyle}"><li style="margin:0;` +
       `color:#b91c1c;font-size:clamp(24px,2.65vw,27px);line-height:1.15;` +
       `font-weight:700">There is no need to overthink your responses.</li></ul>`,
-      gapAfter: 5},
+      gapAfter: 10},
     `<p style="margin:0;line-height:1.24">Before we begin, ` +
       `you need to do at least <strong>1 practice vignette</strong>, ` +
       `which you can repeat if needed.</p>`
