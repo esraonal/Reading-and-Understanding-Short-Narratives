@@ -681,11 +681,15 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
   const titleHTML = title
     ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>`
     : '';
-  const reservedSections = sections.map((section, i) =>
-    `<section class="instruction-section" aria-hidden="true" ` +
-    `style="visibility:hidden;margin:0 0 ${i === sections.length - 1 ? 0 : 18}px">` +
-    `${section}</section>`
-  ).join('');
+  const reservedSections = sections.map((section, i) => {
+    // The three reading bullets are separate reveal steps with small gaps.
+    // Reserve all their space from the start so nothing moves on reveal.
+    const html = typeof section === 'string' ? section : section.html;
+    const gap = i === sections.length - 1 ? 0 :
+      (typeof section === 'string' ? 18 : (section.gapAfter ?? 18));
+    return `<section class="instruction-section" aria-hidden="true" ` +
+      `style="visibility:hidden;margin:0 0 ${gap}px">${html}</section>`;
+  }).join('');
   return {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
@@ -705,8 +709,11 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
       const demo = document.getElementById('instruction-demo');
       const demoSlots = demo ? Array.from(demo.querySelectorAll('.mw-slot')) : [];
       let shown = 0;
-      let demoIndex = 0;
-      const demoSectionCount = 2;  // Reading instructions are the second section.
+      let demoIndex = -1; // Start fully masked; the first Space reveals "Read".
+      // Begin the demonstration after the separate "Final sentence" bullet.
+      const demoSectionCount = sections.findIndex(section =>
+        (typeof section === 'string' ? section : section.html)
+          .includes('id="instruction-demo"')) + 1;
 
       function showDemoWord(index) {
         demoSlots.forEach((slot, i) => {
@@ -720,7 +727,8 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
           progress.innerHTML = 'All instructions are visible. Press <kbd>Space</kbd> to begin practice.';
         } else if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
           progress.innerHTML = `Word-by-word demonstration: press <kbd>Space</kbd> ` +
-            `for the next word (${demoIndex + 1} of ${demoSlots.length}).`;
+            `to reveal ${demoIndex < 0 ? "the first word" : "the next word"} ` +
+            `(${demoIndex + 1} of ${demoSlots.length} revealed).`;
         } else if (demoSlots.length && shown === demoSectionCount) {
           progress.innerHTML = 'Demonstration complete. Press <kbd>Space</kbd> for the next section.';
         } else {
@@ -764,18 +772,23 @@ function makeIntroTrial(jsPsych) {
   // Use the actual critical-sentence word classes and fixed mask slots.
   const demonstration = words('Read one word at a time.');
   const maskedDemo = demonstration.map((word, i) =>
-    `<span class="mw-slot ${i === 0 ? 'mw-current' : 'mw-masked'}">` +
-    `<span class="mw-real" aria-hidden="${i !== 0}">${esc(word)}</span>` +
+    `<span class="mw-slot mw-masked">` +
+    `<span class="mw-real" aria-hidden="true">${esc(word)}</span>` +
     `<span class="mw-mask" aria-hidden="true">---</span></span>`
   ).join('');
   return makeCumulativeInstructionTrial(jsPsych, '', [
     `<p style="margin:0;font-size:19px;line-height:1.32">` +
       `In this experiment, you will read <strong>36 vignettes</strong> ` +
       `(short stories about everyday situations).</p>`,
-    `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
-      `<li style="margin:0 0 5px">Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
-      `<li style="margin:0 0 5px"><strong>Read naturally and at a comfortable pace.</strong> ` +
-        `Try to understand the situation as it unfolds.</li>` +
+    // Reveal each of the following three bullet points separately.
+    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
+      `<li style="margin:0">Press <kbd>Space</kbd> to advance to the next sentence.</li></ul>`,
+      gapAfter: 5},
+    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
+      `<li style="margin:0"><strong>Read naturally and at a comfortable pace.</strong> ` +
+        `Try to understand the situation as it unfolds.</li></ul>`,
+      gapAfter: 5},
+    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
       `<li style="margin:0"><strong>Final sentence:</strong>` +
         `<ul style="margin:4px 0 0;padding-left:1.2em;list-style-type:circle">` +
         `<li style="margin:0 0 5px">` +
@@ -788,13 +801,18 @@ function makeIntroTrial(jsPsych) {
         `<li style="margin:0 0 3px">Hidden words appear as three dashes (---).</li>` +
         `<li style="margin:0">Press <kbd>Space</kbd> to advance.</li>` +
         `</ul></li></ul>`,
-    `<div style="font-size:18px;line-height:1.3">` +
-      `<p style="margin:0 0 7px">We are interested in how you naturally ` +
-      `understand and imagine each situation.</p>` +
-      `<ul style="margin:0;padding-left:1.25em">` +
-      `<li style="margin:0 0 5px">No right or wrong answers for some questions.</li>` +
+      gapAfter: 32}, // Extra breathing room before the interpretation guidance.
+    // Reveal each question-related sentence separately; reserve its place from the start.
+    {html: `<p style="margin:0;font-size:18px;line-height:1.3">` +
+      `We are interested in how you naturally understand and imagine each situation.</p>`,
+      gapAfter: 8},
+    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
+      `<li style="margin:0">No right or wrong answers for some questions.</li></ul>`,
+      gapAfter: 8},
+    {html: `<ul style="margin:0;padding-left:1.25em;line-height:1.3">` +
       `<li style="margin:0;color:#b91c1c;font-size:25px;line-height:1.18;` +
-      `font-weight:700">There is no need to overthink your responses.</li></ul></div>`,
+      `font-weight:700">There is no need to overthink your responses.</li></ul>`,
+      gapAfter: 32}, // Extra breathing room before the practice instructions.
     `<p style="margin:0;font-size:18px;line-height:1.3">Before we begin, ` +
       `you need to do at least <strong>1 practice vignette</strong>, ` +
       `which you can repeat if needed.</p>`
