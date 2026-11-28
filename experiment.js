@@ -671,27 +671,37 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
-// Reveal one instruction section per Space press without removing earlier text.
-// Three presses reveal the complete page; a fourth press continues.
+// Keep the entire instruction panel and all section positions fixed.
+// Three Space presses reveal sections in their reserved positions. A fourth advances.
 function makeCumulativeInstructionTrial(jsPsych, title, sections) {
   let keyHandler = null;
+  const titleHTML = title
+    ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px;min-height:31.2px">${esc(title)}</h2>`
+    : `<div aria-hidden="true" style="height:47.2px"></div>`;
+  const reservedSections = sections.map(section =>
+    `<section class="instruction-section" aria-hidden="true" ` +
+    `style="margin:0 0 16px;visibility:hidden">${section}</section>`
+  ).join('');
   return {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: `<div class="reading-panel story-panel intro-panel" ` +
-      `style="width:min(94vw,900px);max-width:900px;height:auto;` +
-      `max-height:calc(100dvh - 36px);padding:18px 28px;">` +
+      `style="width:min(94vw,900px);max-width:900px;` +
+      `height:min(82dvh,600px);max-height:calc(100dvh - 24px);` +
+      `padding:18px 28px;">` +
       `<div class="reading-text context-body" id="instruction-body" ` +
-      `style="font-size:20px;line-height:1.35;overflow-y:auto;">` +
-      `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>` +
-      `<div id="instruction-visible" aria-live="polite"></div></div>` +
-      `<div class="reading-instructions" id="instruction-progress">` +
+      `style="font-size:20px;line-height:1.35;overflow-y:auto;` +
+      `scrollbar-gutter:stable;">` +
+      titleHTML +
+      `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
+      `<div class="reading-instructions" id="instruction-progress" ` +
+      `style="height:63px;min-height:63px;">` +
       `Press <kbd>Space</kbd> to reveal the first section (0 of 3).</div></div>`,
     record_data: false,
     on_load: () => {
-      const body = document.getElementById('instruction-body');
       const visible = document.getElementById('instruction-visible');
       const progress = document.getElementById('instruction-progress');
+      const reserved = Array.from(visible.children);
       let shown = 0;
       keyHandler = event => {
         if ((event.code !== 'Space' && event.key !== ' ') || event.repeat) return;
@@ -702,11 +712,11 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections) {
           jsPsych.finishTrial();
           return;
         }
-        visible.insertAdjacentHTML('beforeend',
-          `<section class="instruction-section" style="margin:0 0 16px">${sections[shown]}</section>`);
+        // Reveal rather than append: the box height, positions and line wraps
+        // remain identical at all stages, even for multi-line bullet points.
+        reserved[shown].style.visibility = 'visible';
+        reserved[shown].removeAttribute('aria-hidden');
         shown += 1;
-        // Keep the newly revealed section in view on smaller displays.
-        if (body) body.scrollTop = body.scrollHeight;
         progress.innerHTML = shown === sections.length
           ? 'All instructions are visible. Press <kbd>Space</kbd> to continue.'
           : `Press <kbd>Space</kbd> to reveal the next section (${shown} of ${sections.length}).`;
@@ -741,7 +751,7 @@ function makeIntroTrial(jsPsych) {
 
 function makeReadingGuidanceTrial(jsPsych) {
   // Page 2: approved reading/answering guidance, also revealed in three sections.
-  return makeCumulativeInstructionTrial(jsPsych, 'Reading and Answering Questions', [
+  return makeCumulativeInstructionTrial(jsPsych, '', [
     `<p style="margin:0 0 8px"><strong>While reading:</strong></p>` +
       `<ul style="margin:0;padding-left:1.35em">` +
       `<li>Read naturally and at a comfortable pace.</li>` +
