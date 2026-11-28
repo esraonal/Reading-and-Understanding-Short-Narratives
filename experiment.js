@@ -695,16 +695,19 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
     choices: 'NO_KEYS',
     stimulus: `<div class="reading-panel story-panel intro-panel">` +
       `<div class="reading-text context-body" id="instruction-body" ` +
-      `style="font-size:18px;line-height:1.3;scrollbar-gutter:stable">` +
+      `style="font-size:clamp(19px,2.1vw,21px);line-height:1.24;scrollbar-gutter:stable">` +
       titleHTML +
       `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
       `<div class="reading-instructions" id="instruction-progress" ` +
-      `style="height:63px;min-height:63px">` +
-      `Press <kbd>Space</kbd> to reveal the first section.</div></div>`,
+      `style="height:70px;min-height:70px">` +
+      `<span id="instruction-status">Press <kbd>Space</kbd> to reveal the first section.</span>` +
+      `<button type="button" id="instruction-start-practice" class="jspsych-btn" ` +
+      `style="display:none;font-size:18px;margin:2px 0 !important">Start practice</button></div></div>`,
     record_data: false,
     on_load: () => {
       const visible = document.getElementById('instruction-visible');
-      const progress = document.getElementById('instruction-progress');
+      const progress = document.getElementById('instruction-status');
+      const startPractice = document.getElementById('instruction-start-practice');
       const reserved = Array.from(visible.children);
       const demo = document.getElementById('instruction-demo');
       const demoSlots = demo ? Array.from(demo.querySelectorAll('.mw-slot')) : [];
@@ -724,7 +727,8 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
       }
       function updateProgress() {
         if (shown === sections.length) {
-          progress.innerHTML = 'All instructions are visible. Press <kbd>Space</kbd> to begin practice.';
+          progress.style.display = 'none';
+          startPractice.style.display = 'inline-block';
         } else if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
           progress.innerHTML = `Word-by-word demonstration: press <kbd>Space</kbd> ` +
             `to reveal ${demoIndex < 0 ? "the first word" : "the next word"} ` +
@@ -739,12 +743,8 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
       keyHandler = event => {
         if ((event.code !== 'Space' && event.key !== ' ') || event.repeat) return;
         event.preventDefault();
-        if (shown === sections.length) {
-          document.removeEventListener('keydown', keyHandler);
-          keyHandler = null;
-          jsPsych.finishTrial();
-          return;
-        }
+        // The final step is an explicit button, not another Space press.
+        if (shown === sections.length) return;
         // Follow the real moving-window rule: only the current word is shown.
         // Do not hide, move, or reflow any other part of the instructions.
         if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
@@ -759,6 +759,12 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
         updateProgress();
       };
       document.addEventListener('keydown', keyHandler);
+      startPractice.addEventListener('click', () => {
+        if (shown !== sections.length) return;
+        document.removeEventListener('keydown', keyHandler);
+        keyHandler = null;
+        jsPsych.finishTrial();
+      });
     },
     on_finish: () => {
       if (keyHandler) document.removeEventListener('keydown', keyHandler);
@@ -768,116 +774,57 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []
 }
 
 function makeIntroTrial(jsPsych) {
-  // One cumulative, fixed-size instruction page with a real six-word demo.
-  // Use the actual critical-sentence word classes and fixed mask slots.
+  // Single cumulative instruction page. Each line has its own reserved space.
+  // The demo follows the real word-by-word masking procedure; no word is
+  // visible before its first Space press.
   const demonstration = words('Read one word at a time.');
-  const maskedDemo = demonstration.map((word, i) =>
+  const maskedDemo = demonstration.map(word =>
     `<span class="mw-slot mw-masked">` +
     `<span class="mw-real" aria-hidden="true">${esc(word)}</span>` +
     `<span class="mw-mask" aria-hidden="true">---</span></span>`
   ).join('');
+  const bulletStyle = 'margin:0;padding-left:1.2em;line-height:1.24';
   return makeCumulativeInstructionTrial(jsPsych, '', [
-    `<p style="margin:0;font-size:19px;line-height:1.32">` +
+    // Intro, then one reading bullet per Space press.
+    {html: `<p style="margin:0;line-height:1.24">` +
       `In this experiment, you will read <strong>36 vignettes</strong> ` +
-      `(short stories about everyday situations).</p>`,
-    // Reveal each of the following three bullet points separately.
-    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
-      `<li style="margin:0">Press <kbd>Space</kbd> to advance to the next sentence.</li></ul>`,
+      `(short stories about everyday situations) and answer some questions.</p>`,
       gapAfter: 5},
-    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
-      `<li style="margin:0"><strong>Read naturally and at a comfortable pace.</strong> ` +
-        `Try to understand the situation as it unfolds.</li></ul>`,
-      gapAfter: 5},
-    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
+    {html: `<ul style="${bulletStyle}"><li style="margin:0">` +
+      `Press <kbd>Space</kbd> to advance to the next sentence.</li></ul>`,
+      gapAfter: 4},
+    {html: `<ul style="${bulletStyle}"><li style="margin:0">` +
+      `<strong>Read naturally and at a comfortable pace.</strong></li></ul>`,
+      gapAfter: 4},
+    {html: `<ul style="${bulletStyle}"><li style="margin:0">` +
+      `We are interested in how you naturally understand and imagine each situation.</li></ul>`,
+      gapAfter: 4},
+    {html: `<ul style="${bulletStyle}">` +
       `<li style="margin:0"><strong>Final sentence:</strong>` +
-        `<ul style="margin:4px 0 0;padding-left:1.2em;list-style-type:circle">` +
+        `<ul style="margin:5px 0 0;padding-left:1.2em;list-style-type:circle">` +
         `<li style="margin:0 0 5px">` +
           `<div id="instruction-demo" class="moving-window" ` +
           `aria-label="Word-by-word demonstration" ` +
           `style="display:inline-flex;justify-content:flex-start;` +
-          `font-size:clamp(12px,3.8vw,18px);line-height:1.35;` +
-          `column-gap:clamp(3px,1.4vw,8px);max-width:100%;vertical-align:middle">` +
+          `font-size:clamp(13px,2.1vw,20px);line-height:1.3;` +
+          `column-gap:clamp(3px,1.2vw,7px);max-width:100%;vertical-align:middle">` +
           maskedDemo + `</div></li>` +
         `<li style="margin:0 0 3px">Hidden words appear as three dashes (---).</li>` +
         `<li style="margin:0">Press <kbd>Space</kbd> to advance.</li>` +
         `</ul></li></ul>`,
-      gapAfter: 32}, // Extra breathing room before the interpretation guidance.
-    // Reveal each question-related sentence separately; reserve its place from the start.
-    {html: `<p style="margin:0;font-size:18px;line-height:1.3">` +
-      `We are interested in how you naturally understand and imagine each situation.</p>`,
-      gapAfter: 8},
-    {html: `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
-      `<li style="margin:0">No right or wrong answers for some questions.</li></ul>`,
-      gapAfter: 8},
-    {html: `<ul style="margin:0;padding-left:1.25em;line-height:1.3">` +
-      `<li style="margin:0;color:#b91c1c;font-size:25px;line-height:1.18;` +
+      gapAfter: 5},
+    // These are top-level bullets following "Final sentence," not sub-bullets.
+    {html: `<ul style="${bulletStyle}"><li style="margin:0">` +
+      `No right or wrong answers for some questions.</li></ul>`,
+      gapAfter: 5},
+    {html: `<ul style="${bulletStyle}"><li style="margin:0;` +
+      `color:#b91c1c;font-size:clamp(24px,2.65vw,27px);line-height:1.15;` +
       `font-weight:700">There is no need to overthink your responses.</li></ul>`,
-      gapAfter: 32}, // Extra breathing room before the practice instructions.
-    `<p style="margin:0;font-size:18px;line-height:1.3">Before we begin, ` +
+      gapAfter: 16},
+    `<br><br><p style="margin:0;line-height:1.24">Before we begin, ` +
       `you need to do at least <strong>1 practice vignette</strong>, ` +
       `which you can repeat if needed.</p>`
   ], demonstration);
-}
-
-// The transition from practice to the main task uses the same cumulative
-// presentation as the introductory instructions and narrative context screens.
-function makeMainStartTrial() {
-  const paragraphs = [
-    'The main experiment will now begin.',
-    'You will read 36 new narratives in the same format.',
-    'Please read each narrative naturally and at a comfortable pace.',
-    'Pay attention to what you read, as you will answer questions afterward.'
-  ];
-  // Size this transition panel to the complete four-sentence text from the start.
-  // The invisible guide avoids resizing as sentences are revealed.
-  const sizeGuide = paragraphs.map((text, i) =>
-    `<p class="context-sentence${i === paragraphs.length - 1 ? ' context-current' : ''}">${text}</p>`
-  ).join('');
-  let keyHandler = null;
-  return {
-    type: jsPsychHtmlButtonResponse,
-    stimulus: `<div class="reading-panel story-panel intro-panel main-start-panel">` +
-      `<div class="reading-text context-body" id="main-start-body">` +
-      `<div class="context-size-guide" aria-hidden="true">${sizeGuide}</div>` +
-      `<div class="context-visible" id="main-start-visible">` +
-      `<p class="context-sentence context-current">${paragraphs[0]}</p></div></div>` +
-      `<div class="reading-instructions" id="main-start-progress">` +
-      `Press <kbd>Space</kbd> to reveal the next paragraph (1 of ${paragraphs.length})</div></div>`,
-    choices: ['Start experiment'],
-    record_data: false,
-    on_load: () => {
-      const body = document.getElementById('main-start-body');
-      const visible = document.getElementById('main-start-visible');
-      const progress = document.getElementById('main-start-progress');
-      const buttonGroup = document.getElementById('jspsych-html-button-response-btngroup');
-      let index = 0;
-      if (buttonGroup) buttonGroup.style.setProperty('display', 'none', 'important');
-      keyHandler = event => {
-        if (event.code !== 'Space' || event.repeat || index >= paragraphs.length - 1) return;
-        event.preventDefault();
-        index += 1;
-        visible.querySelector('.context-current')?.classList.remove('context-current');
-        visible.insertAdjacentHTML('beforeend',
-          `<p class="context-sentence context-current">${paragraphs[index]}</p>`);
-        const current = visible.querySelector('.context-current');
-        const overflow = current.getBoundingClientRect().bottom -
-          body.getBoundingClientRect().bottom;
-        if (overflow > 0) body.scrollTop += overflow + 12;
-        if (index === paragraphs.length - 1) {
-          progress.textContent = 'Select Start experiment to continue.';
-          if (buttonGroup) buttonGroup.style.removeProperty('display');
-          document.removeEventListener('keydown', keyHandler);
-          keyHandler = null;
-        } else {
-          progress.innerHTML = `Press <kbd>Space</kbd> to reveal the next paragraph (${index + 1} of ${paragraphs.length})`;
-        }
-      };
-      document.addEventListener('keydown', keyHandler);
-    },
-    on_finish: () => {
-      if (keyHandler) document.removeEventListener('keydown', keyHandler);
-    }
-  };
 }
 
 function makeTextTrial(html) {
@@ -1014,7 +961,6 @@ async function launch() {
         timeline: buildPracticeRound(),
         conditional_function: () => repeatPractice
       });
-      timeline.push(makeMainStartTrial());
     }
     for (const [i, row] of ordered.entries()) {
       const position = i + 1;
