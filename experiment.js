@@ -671,36 +671,63 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
-// Use the ORIGINAL fixed-size .intro-panel defined in style.css, rather than
-// overriding its height/width/padding inline. Each section is present from the
-// start but invisible until its Space press, so revealing it cannot resize the
-// panel or shift any text that is already on screen.
-function makeCumulativeInstructionTrial(jsPsych, title, sections) {
+// Keep the original fixed-size .intro-panel from style.css. Reserve every
+// section from the beginning so revealing instructions never shifts other text.
+// The brief word demo uses the SAME .mw-slot/.mw-current/.mw-masked CSS as the
+// actual critical sentence. Only one word is visible at a time, with fixed
+// three-dash placeholders for every other word.
+function makeCumulativeInstructionTrial(jsPsych, title, sections, demoWords = []) {
   let keyHandler = null;
   const titleHTML = title
     ? `<h2 style="font-size:24px;line-height:1.3;margin:0 0 16px">${esc(title)}</h2>`
     : '';
-  const reservedSections = sections.map(section =>
+  const reservedSections = sections.map((section, i) =>
     `<section class="instruction-section" aria-hidden="true" ` +
-    `style="visibility:hidden;margin:0 0 16px">${section}</section>`
+    `style="visibility:hidden;margin:0 0 ${i === sections.length - 1 ? 0 : 18}px">` +
+    `${section}</section>`
   ).join('');
   return {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: `<div class="reading-panel story-panel intro-panel">` +
       `<div class="reading-text context-body" id="instruction-body" ` +
-      `style="font-size:20px;line-height:1.35;scrollbar-gutter:stable">` +
+      `style="font-size:18px;line-height:1.3;scrollbar-gutter:stable">` +
       titleHTML +
       `<div id="instruction-visible" aria-live="polite">${reservedSections}</div></div>` +
       `<div class="reading-instructions" id="instruction-progress" ` +
       `style="height:63px;min-height:63px">` +
-      `Press <kbd>Space</kbd> to reveal the first section (0 of 3).</div></div>`,
+      `Press <kbd>Space</kbd> to reveal the first section.</div></div>`,
     record_data: false,
     on_load: () => {
       const visible = document.getElementById('instruction-visible');
       const progress = document.getElementById('instruction-progress');
       const reserved = Array.from(visible.children);
+      const demo = document.getElementById('instruction-demo');
+      const demoSlots = demo ? Array.from(demo.querySelectorAll('.mw-slot')) : [];
       let shown = 0;
+      let demoIndex = 0;
+      const demoSectionCount = 2;  // Reading instructions are the second section.
+
+      function showDemoWord(index) {
+        demoSlots.forEach((slot, i) => {
+          slot.classList.toggle('mw-current', i === index);
+          slot.classList.toggle('mw-masked', i !== index);
+          slot.querySelector('.mw-real').setAttribute('aria-hidden', String(i !== index));
+        });
+      }
+      function updateProgress() {
+        if (shown === sections.length) {
+          progress.innerHTML = 'All instructions are visible. Press <kbd>Space</kbd> to begin practice.';
+        } else if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
+          progress.innerHTML = `Word-by-word demonstration: press <kbd>Space</kbd> ` +
+            `for the next word (${demoIndex + 1} of ${demoSlots.length}).`;
+        } else if (demoSlots.length && shown === demoSectionCount) {
+          progress.innerHTML = 'Demonstration complete. Press <kbd>Space</kbd> for the next section.';
+        } else {
+          progress.innerHTML = 'Press <kbd>Space</kbd> to reveal the next section.';
+        }
+      }
+
       keyHandler = event => {
         if ((event.code !== 'Space' && event.key !== ' ') || event.repeat) return;
         event.preventDefault();
@@ -710,54 +737,68 @@ function makeCumulativeInstructionTrial(jsPsych, title, sections) {
           jsPsych.finishTrial();
           return;
         }
-        // Visibility does not affect layout: the panel and all text positions
-        // remain the same on every Space press.
+        // Follow the real moving-window rule: only the current word is shown.
+        // Do not hide, move, or reflow any other part of the instructions.
+        if (demoSlots.length && shown === demoSectionCount && demoIndex < demoSlots.length - 1) {
+          demoIndex += 1;
+          showDemoWord(demoIndex);
+          updateProgress();
+          return;
+        }
         reserved[shown].style.visibility = 'visible';
         reserved[shown].removeAttribute('aria-hidden');
         shown += 1;
-        progress.innerHTML = shown === sections.length
-          ? 'All instructions are visible. Press <kbd>Space</kbd> to continue.'
-          : `Press <kbd>Space</kbd> to reveal the next section (${shown} of ${sections.length}).`;
+        updateProgress();
       };
       document.addEventListener('keydown', keyHandler);
     },
     on_finish: () => {
       if (keyHandler) document.removeEventListener('keydown', keyHandler);
+      keyHandler = null;
     }
   };
 }
 
 function makeIntroTrial(jsPsych) {
-  // Page 1: reading instructions, revealed cumulatively in three stable sections.
-  return makeCumulativeInstructionTrial(jsPsych, 'Experiment Instructions', [
-    `<p style="margin:0 0 12px">In this experiment, you will read <strong>36 vignettes</strong> ` +
-      `(short stories about everyday situations).</p>` +
-      `<p style="margin:0">+ <strong>1 practice vignette</strong>, which you can repeat if needed.</p>`,
-    `<ul style="margin:0;padding-left:1.35em">` +
-      `<li>Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
-      `<li><strong>Final sentence:</strong> Read one word at a time. ` +
-      `Hidden words appear as three dashes (---). Press <kbd>Space</kbd> to advance.</li></ul>`,
-    `<ul style="margin:0;padding-left:1.35em">` +
-      `<li><strong>Read naturally and at a comfortable pace.</strong> ` +
-      `Try to understand the situation as it unfolds.</li></ul>`
-  ]);
-}
-
-function makeReadingGuidanceTrial(jsPsych) {
-  // Page 2: questions only, with a large red opening sentence; no page title.
-  // Each section is reserved in the fixed-size window before it is revealed.
+  // One cumulative, fixed-size instruction page with a real six-word demo.
+  // Use the actual critical-sentence word classes and fixed mask slots.
+  const demonstration = words('Read one word at a time.');
+  const maskedDemo = demonstration.map((word, i) =>
+    `<span class="mw-slot ${i === 0 ? 'mw-current' : 'mw-masked'}">` +
+    `<span class="mw-real" aria-hidden="${i !== 0}">${esc(word)}</span>` +
+    `<span class="mw-mask" aria-hidden="true">---</span></span>`
+  ).join('');
   return makeCumulativeInstructionTrial(jsPsych, '', [
-    `<p style="margin:0 0 14px;color:#b91c1c;font-size:30px;line-height:1.3;` +
-      `font-weight:700">There is no need to overthink your responses.</p>` +
-      `<p style="margin:0;font-size:22px;line-height:1.4">` +
-      `We are interested in how you naturally understand and imagine each situation.</p>`,
-    `<ul style="margin:0;padding-left:1.35em;font-size:22px;line-height:1.4">` +
-      `<li>Answer <strong>four</strong> questions, one at a time.</li>` +
-      `<li>No right or wrong answers for some questions.</li></ul>`,
-    `<ul style="margin:0;padding-left:1.35em;font-size:22px;line-height:1.4">` +
-      `<li>Choose the answer that best matches your understanding.</li>` +
-      `<li>If unsure, choose what seems most appropriate.</li></ul>`
-  ]);
+    `<p style="margin:0;font-size:19px;line-height:1.32">` +
+      `In this experiment, you will read <strong>36 vignettes</strong> ` +
+      `(short stories about everyday situations).</p>`,
+    `<ul style="margin:0;padding-left:1.25em;font-size:18px;line-height:1.3">` +
+      `<li style="margin:0 0 5px">Press <kbd>Space</kbd> to advance to the next sentence.</li>` +
+      `<li style="margin:0 0 5px"><strong>Read naturally and at a comfortable pace.</strong> ` +
+        `Try to understand the situation as it unfolds.</li>` +
+      `<li style="margin:0"><strong>Final sentence:</strong>` +
+        `<ul style="margin:4px 0 0;padding-left:1.2em;list-style-type:circle">` +
+        `<li style="margin:0 0 5px">` +
+          `<div id="instruction-demo" class="moving-window" ` +
+          `aria-label="Word-by-word demonstration" ` +
+          `style="display:inline-flex;justify-content:flex-start;` +
+          `font-size:clamp(12px,3.8vw,18px);line-height:1.35;` +
+          `column-gap:clamp(3px,1.4vw,8px);max-width:100%;vertical-align:middle">` +
+          maskedDemo + `</div></li>` +
+        `<li style="margin:0 0 3px">Hidden words appear as three dashes (---).</li>` +
+        `<li style="margin:0">Press <kbd>Space</kbd> to advance.</li>` +
+        `</ul></li></ul>`,
+    `<div style="font-size:18px;line-height:1.3">` +
+      `<p style="margin:0 0 7px">We are interested in how you naturally ` +
+      `understand and imagine each situation.</p>` +
+      `<ul style="margin:0;padding-left:1.25em">` +
+      `<li style="margin:0 0 5px">No right or wrong answers for some questions.</li>` +
+      `<li style="margin:0;color:#b91c1c;font-size:25px;line-height:1.18;` +
+      `font-weight:700">There is no need to overthink your responses.</li></ul></div>`,
+    `<p style="margin:0;font-size:18px;line-height:1.3">Before we begin, ` +
+      `you need to do at least <strong>1 practice vignette</strong>, ` +
+      `which you can repeat if needed.</p>`
+  ], demonstration);
 }
 
 // The transition from practice to the main task uses the same cumulative
@@ -902,7 +943,6 @@ async function launch() {
     const ordered = jsPsych.randomization.shuffle(selected);
     const timeline = [];
     timeline.push(makeIntroTrial(jsPsych));
-    timeline.push(makeReadingGuidanceTrial(jsPsych));
     if (NUM_PRACTICE > 0) {
       const practice = PRACTICE_STORIES[0];
       let practiceAttempt = 0;
