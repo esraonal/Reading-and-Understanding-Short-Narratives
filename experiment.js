@@ -245,6 +245,33 @@ function minimumSentenceMs(text) {
   return 1000;
 }
 
+// Lock each narrative at its existing measured size, then remove the hidden
+// sizing guide so only text actually revealed can scroll. The window keeps
+// its original dimensions; no instruction or critical-word layout is changed.
+function prepareNarrativeScroll(allowScrollToCurrent) {
+  const panel = document.querySelector('.story-panel:not(.intro-panel)');
+  const body = panel?.querySelector('.context-body');
+  const guide = body?.querySelector('.context-size-guide');
+  if (!panel || !body || !guide) return;
+
+  // Measure with the full-story guide still in place. Preserve that exact
+  // panel height when hiding the guide, so the outer window does not jump.
+  const height = Math.ceil(panel.getBoundingClientRect().height);
+  panel.style.height = `${height}px`;
+  guide.style.display = 'none';
+  panel.classList.add('narrative-ready');
+
+  // Only the VISIBLE current sentence can determine scrolling. Starting
+  // each trial at the top also prevents the first sentence being cut off.
+  body.scrollTop = 0;
+  const current = body.querySelector('.context-visible .context-current');
+  if (current && allowScrollToCurrent) {
+    const overflow = current.getBoundingClientRect().bottom -
+      body.getBoundingClientRect().bottom;
+    if (overflow > 0) body.scrollTop = Math.ceil(overflow + 12);
+  }
+}
+
 function makeContextTrials(row, position, assignment, showInstructions = false) {
   // Preserve one timed reading event for EACH of the five context sentences.
   const segments = row.is_practice
@@ -289,18 +316,9 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
         instruction +
         `</div>`,
 
-      // If a particularly long story exceeds the fixed reading window,
-      // scroll only the text area to make the new sentence visible.
-      // Never move the panel.
+      // Keep the existing window size; ensure only visible sentences scroll.
       on_load: () => {
-        const body = document.querySelector('.context-body');
-        const current = body?.querySelector('.context-current');
-
-        if (body && current) {
-          const overflow = current.getBoundingClientRect().bottom -
-            body.getBoundingClientRect().bottom;
-          if (overflow > 0) body.scrollTop += overflow + 12;
-        }
+        prepareNarrativeScroll(i > 0);
 
         // Capture Space before jsPsych's keyboard listener can accept it.
         // Early or held-down presses are ignored; the participant must press
