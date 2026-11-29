@@ -853,6 +853,245 @@ function makeIntroTrial(jsPsych) {
   ], demonstration);
 }
 
+// Final questionnaire: three button-driven pages after all 36 vignettes.
+// Radio values, ordinal codes and answer times are included in the same
+// jsPsych dataset as the reading trials; DataPipe submits it when the timeline ends.
+const END_SURVEY_STYLES = `<style>
+    body:has(#end-survey) .jspsych-content-wrapper {
+      height:auto!important;min-height:100dvh!important;
+      align-items:safe center!important;justify-content:center!important;
+    }
+    body:has(#end-survey) .jspsych-content {
+      width:min(94vw,940px)!important;max-width:940px!important;
+      margin:24px auto!important;
+    }
+    #end-survey {box-sizing:border-box;width:100%;background:#fff;
+      border:1px solid #d8d8d8;border-radius:7px;text-align:left;
+      padding:clamp(22px,3.3vw,36px);font-family:Arial,Helvetica,sans-serif;
+      color:#111;}
+    #end-survey .end-survey-progress {font-size:15px;color:#555;margin:0 0 12px;}
+    #end-survey h2 {font-size:clamp(25px,3vw,32px);margin:0 0 28px;line-height:1.25;}
+    #end-survey .end-survey-question {border:0;border-bottom:1px solid #eee;
+      margin:0 0 24px;padding:0 0 24px;min-width:0;}
+    #end-survey .end-survey-question legend {font-size:clamp(21px,2.3vw,25px);
+      font-weight:600;line-height:1.4;margin-bottom:16px;width:100%;}
+    #end-survey .end-survey-choices {display:grid;gap:9px;}
+    #end-survey .end-survey-option {display:flex;gap:12px;align-items:flex-start;
+      width:fit-content;max-width:100%;font-size:clamp(18px,2vw,21px);
+      line-height:1.4;cursor:pointer;padding:4px 0;}
+    #end-survey .end-survey-option input {flex:none;width:19px;height:19px;
+      margin:4px 0 0;accent-color:#222;cursor:pointer;}
+    #end-survey .end-survey-next {display:block;margin:16px 0 0 auto;
+      font:bold 19px Arial,Helvetica,sans-serif;background:#253f65;color:#fff;
+      border:0;border-radius:6px;padding:13px 24px;cursor:pointer;}
+    #end-survey .end-survey-next:focus-visible {outline:3px solid #608fdd;outline-offset:3px;}
+    @media(max-width:420px) {#end-survey h2 {margin-bottom:20px;}
+      #end-survey .end-survey-question {margin-bottom:18px;padding-bottom:17px;}}
+  </style>`;
+
+function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
+  const lastPage = pageNumber === 3;
+  const fields = spec.questions.map((question) => {
+    const options = question.answers.map((label, i) =>
+      `<label class="end-survey-option"><input type="radio" ` +
+      `name="${esc(question.key)}" value="${i + 1}" ` +
+      `${i === 0 ? 'required' : ''}><span>${esc(label)}</span></label>`
+    ).join('');
+    return `<fieldset class="end-survey-question">` +
+      `<legend>${esc(question.prompt)}</legend>` +
+      `<div class="end-survey-choices">${options}</div></fieldset>`;
+  }).join('');
+  const style = END_SURVEY_STYLES;
+  return {
+    type: jsPsychHtmlKeyboardResponse,
+    choices: 'NO_KEYS',
+    stimulus: style +
+      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
+      `<h2>${esc(spec.title)}</h2><form id="end-survey-form">${fields}` +
+      `<button class="end-survey-next" type="submit">${lastPage ? 'Submit Response' : 'Next Section'}</button>` +
+      `</form></main>`,
+    data: {
+      task: lastPage ? 'completion' : 'post_reading_questionnaire',
+      phase: lastPage ? 'end' : spec.phase,
+      questionnaire_section: spec.phase,
+      questionnaire_page: pageNumber,
+      ...(lastPage ? {completed: true} : {})
+    },
+    on_load: () => {
+      const form = document.getElementById('end-survey-form');
+      const started = performance.now();
+      const answerTimes = Object.create(null);
+      let submitted = false;
+      form.addEventListener('change', event => {
+        const name = event.target?.name;
+        if (name && spec.questions.some(q => q.key === name)) {
+          answerTimes[name] = Math.round(performance.now() - started);
+        }
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (submitted || !form.reportValidity()) return;
+        const data = {
+          task: lastPage ? 'completion' : 'post_reading_questionnaire',
+          phase: lastPage ? 'end' : spec.phase,
+          questionnaire_section: spec.phase,
+          questionnaire_page: pageNumber,
+          ...(lastPage ? {completed: true} : {}),
+          questionnaire_page_rt_ms: Math.round(performance.now() - started)
+        };
+        for (const question of spec.questions) {
+          const selected = form.querySelector(`input[name="${question.key}"]:checked`);
+          if (!selected) return;
+          const rating = Number(selected.value);
+          data[question.key] = question.answers[rating - 1];
+          data[`${question.key}_code`] = rating;
+          data[`${question.key}_rt_ms`] = answerTimes[question.key] ?? null;
+        }
+        submitted = true;
+        form.querySelector('button[type="submit"]').disabled = true;
+        jsPsych.finishTrial(data);
+      });
+    }
+  };
+}
+
+// Section 2 uses two published Psi-Q item prompts, directly rated 0-10.
+// They are selected items, not the complete standardized questionnaire.
+// Both ratings appear together; no Ready button or waiting period.
+function makePostExperimentImageryTrial(jsPsych, spec, pageNumber) {
+  const extraStyles = `<style>
+    #end-survey .imagery-intro {font-size:clamp(18px,2vw,21px);
+      line-height:1.5;color:#333;margin:0 0 24px;}
+    #end-survey .imagery-anchors {display:flex;justify-content:space-between;
+      flex-wrap:wrap;gap:7px 20px;margin:0 0 22px;
+      font-size:clamp(15px,1.8vw,18px);color:#444;}
+    #end-survey .imagery-scale {display:grid;grid-template-columns:repeat(11,minmax(0,1fr));
+      gap:6px;width:100%;max-width:770px;}
+    #end-survey .imagery-score {display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:7px;cursor:pointer;
+      padding:8px 3px;font:500 19px/1.2 Arial,Helvetica,sans-serif;
+      border:1px solid #e1e1e1;border-radius:5px;min-width:0;}
+    #end-survey .imagery-score:has(input:checked) {background:#f0f4f9;border-color:#526f99;}
+    #end-survey .imagery-score input {accent-color:#253f65;width:19px;height:19px;
+      margin:0;cursor:pointer;}
+    #end-survey .imagery-score:focus-within {outline:2px solid #608fdd;outline-offset:2px;}
+    @media (max-width:540px) {
+      #end-survey .imagery-scale {grid-template-columns:repeat(6,minmax(0,1fr));}
+      #end-survey .imagery-score {font-size:17px;min-height:54px;padding:7px 1px;}
+    }
+  </style>`;
+  const questionsHTML = spec.questions.map(q => {
+    const scale = Array.from({length:11},(_,rating) =>
+      `<label class="imagery-score"><input type="radio" name="${esc(q.key)}" ` +
+      `value="${rating}" ${rating === 0 ? 'required' : ''} ` +
+      `aria-label="${rating} out of 10"><span>${rating}</span></label>`).join('');
+    return `<fieldset class="end-survey-question">` +
+      `<legend>${esc(q.prompt)}</legend>` +
+      `<div class="imagery-scale" role="group" aria-label="Imagery vividness rating, 0 to 10">` +
+      `${scale}</div></fieldset>`;
+  }).join('');
+  return {
+    type: jsPsychHtmlKeyboardResponse,
+    choices: 'NO_KEYS',
+    stimulus: END_SURVEY_STYLES + extraStyles +
+      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
+      `<h2>${esc(spec.title)}</h2>` +
+      `<p class="imagery-intro">Please try to form each mental image or sound below. ` +
+      `Rate how clear and vivid it is in your mind.</p>` +
+      `<div class="imagery-anchors"><span><strong>0</strong> — No image at all</span>` +
+      `<span><strong>10</strong> — As clear and vivid as real life</span></div>` +
+      `<form id="imagery-rating-form">${questionsHTML}` +
+      `<button class="end-survey-next" type="submit">Next Section</button></form></main>`,
+    data: {
+      task: 'post_reading_questionnaire',
+      phase: spec.phase,
+      questionnaire_section: spec.phase,
+      questionnaire_page: pageNumber
+    },
+    on_load: () => {
+      const form = document.getElementById('imagery-rating-form');
+      const started = performance.now();
+      const answerTimes = Object.create(null);
+      let submitted = false;
+      form.addEventListener('change', event => {
+        const key = event.target?.name;
+        if (spec.questions.some(q => q.key === key)) {
+          answerTimes[key] = Math.round(performance.now() - started);
+        }
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (submitted || !form.reportValidity()) return;
+        const data = {
+          task: 'post_reading_questionnaire',
+          phase: spec.phase,
+          questionnaire_section: spec.phase,
+          questionnaire_page: pageNumber,
+          questionnaire_page_rt_ms: Math.round(performance.now() - started)
+        };
+        for (const q of spec.questions) {
+          const input = form.querySelector(`input[name="${q.key}"]:checked`);
+          if (!input) return;
+          const score = Number(input.value);
+          if (!Number.isInteger(score) || score < 0 || score > 10) return;
+          data[q.key] = score;
+          data[`${q.key}_code`] = score;
+          data[`${q.key}_rt_ms`] = answerTimes[q.key] ?? null;
+        }
+        submitted = true;
+        form.querySelector('button[type="submit"]').disabled = true;
+        jsPsych.finishTrial(data);
+      });
+    }
+  };
+}
+
+function makePostExperimentQuestionnaire(jsPsych) {
+  const specifications = [
+    {
+      title: 'Language Background', phase: 'language_background',
+      questions: [
+        {key: 'language_background', prompt: 'Which best describes your language background?', answers: [
+          'English is my only first language.',
+          'English is one of my first languages.',
+          'I learned English after acquiring another language.',
+          'Prefer not to answer.'
+        ]},
+        {key: 'english_reading_proficiency', prompt: 'How would you rate your English reading proficiency?', answers: [
+          'Beginner', 'Fair', 'Good', 'Very good', 'Excellent', 'Prefer not to answer.'
+        ]}
+      ]
+    },
+    {
+      title: 'Visual and Auditory Imagery', phase: 'visual_auditory_imagery',
+      questions: [
+        {key: 'visual_imagery_clarity',
+          prompt: 'Imagine the appearance of a sunset.'},
+        {key: 'auditory_imagery_clarity',
+          prompt: 'Imagine the sound of a car horn.'}
+      ]
+    },
+    {
+      title: 'Attention and Reading Experience', phase: 'attention_reading',
+      questions: [
+        {key: 'mind_wandering',
+          prompt: 'During the reading experiment, how often did your mind wander?',
+          answers: ['Never', 'Rarely', 'Sometimes', 'Often', 'Very often']},
+        {key: 'attention_difficulty',
+          prompt: 'How difficult was it to maintain your attention throughout the experiment?',
+          answers: [
+            'Not at all difficult', 'Slightly difficult', 'Moderately difficult',
+            'Very difficult', 'Extremely difficult'
+          ]}
+      ]
+    }
+  ];
+  return specifications.map((spec, index) =>
+    spec.phase === 'visual_auditory_imagery'
+      ? makePostExperimentImageryTrial(jsPsych, spec, index + 1)
+      : makePostExperimentQuestionnaireTrial(jsPsych, spec, index + 1));
+}
+
 function makeTextTrial(html) {
   return {type: jsPsychHtmlKeyboardResponse, choices:[' '], wait_for_key_release:true,
     stimulus:`<div class="reading-panel"><div class="reading-text">${html}</div>` +
@@ -1001,13 +1240,9 @@ async function launch() {
           'You may take a break for as long as you need before continuing.'));
       }
     }
-    timeline.push({
-      type:jsPsychHtmlKeyboardResponse,
-      stimulus:'<div class="reading-panel"><div class="reading-text">You have finished the reading task. Thank you.</div>' +
-        '<div class="reading-instructions">Press <kbd>Space</kbd> to submit your responses.</div></div>',
-      choices:[' '], wait_for_key_release:true,
-      data:{task:'completion', phase:'end', completed:true}
-    });
+    // Three final pages: Language Background, Imagery, and Attention.
+    // Only the last button (Submit Response) finishes the experiment.
+    timeline.push(...makePostExperimentQuestionnaire(jsPsych));
     document.getElementById('boot-status')?.remove();
     jsPsych.run(timeline);
   } catch (error) {
