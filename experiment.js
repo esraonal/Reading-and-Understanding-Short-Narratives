@@ -470,6 +470,8 @@ function shuffleOptions(options) {
 // general clarity rating. It shares the sequential-answer interface.
 function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
   const orders = new Map();
+  const nextButton = '<div style="display:flex;justify-content:flex-end;margin-top:18px">' +
+    '<button type="button" class="jspsych-btn question-next" disabled>Next</button></div>';
   const sections = q.questions.map((question, index) => {
     const shuffled = shuffleOptions(question.choices);
     orders.set(question.id, shuffled);
@@ -481,7 +483,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
       `data-step="${index}" ${index === 0 ? '' : 'hidden'}>` +
       `<fieldset class="question-fieldset"><legend class="question-prompt">` +
       `<span class="question-number">${index + 1}.</span> ${esc(question.prompt)}</legend>` +
-      `<div class="question-options">${choicesHTML}</div></fieldset></section>`;
+      `<div class="question-options">${choicesHTML}</div></fieldset>` + nextButton + `</section>`;
   });
   const scale = [1, 2, 3, 4, 5, 6].map(value => {
     const endpoint = value === 1
@@ -496,7 +498,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
     `<section class="question-step" data-step="3" hidden>` +
     `<fieldset class="question-fieldset"><legend class="question-prompt">` +
     `<span class="question-number">4.</span> ${esc(q.rating_prompt)}</legend>` +
-    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset></section>`
+    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`
   );
 
   return [{
@@ -504,7 +506,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
       `<div class="question-heading">Practice narrative ` +
-      `<span id="question-progress">Question 1 of 4 · Select an answer to continue</span></div>` +
+      `<span id="question-progress">Question 1 of 4 · Select an answer, then click Next</span></div>` +
       `<div class="question-stage">${sections.join('')}</div></div>`,
     data: {
       ...baseData(row, position, assignment),
@@ -526,11 +528,21 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
         if (!step || Number(step.dataset.step) !== current) return;
         const key = current < 3 ? q.questions[current].id : 'clarity';
         answers[key] = Number(input.value);
+        // Preserve the existing RT definition: onset until answer selection.
         questionRTs[key] = Math.round(performance.now() - startedAt);
-
+        step.querySelector('.question-next').disabled = false;
+      }
+      function handleNext(event) {
+        const button = event.target.closest('.question-next');
+        if (!button || button.disabled || finished) return;
+        const step = button.closest('.question-step');
+        if (!step || Number(step.dataset.step) !== current) return;
+        const key = current < 3 ? q.questions[current].id : 'clarity';
+        if (answers[key] === undefined) return;
         if (current === 3) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
+          container.removeEventListener('click', handleNext);
           const recorded = {
             response: {},
             practice_clarity_rating: answers.clarity,
@@ -557,10 +569,11 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
         const next = container.querySelector(`.question-step[data-step="${current}"]`);
         next.hidden = false;
         next.classList.add('is-active');
-        progress.textContent = `Question ${current + 1} of 4 · Select an answer to continue`;
+        progress.textContent = `Question ${current + 1} of 4 · Select an answer, then click Next`;
         startedAt = performance.now();
       }
       container.addEventListener('change', handleAnswer);
+      container.addEventListener('click', handleNext);
     }
   }];
 }
@@ -568,21 +581,23 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
 function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   if (row.is_practice)
     return makePracticeQuestionTrials(row, q, position, assignment, jsPsych);
-  // One continuous question screen: show one question at a time and advance
-  // immediately after an answer is selected. No extra Continue buttons.
+  // Preserve the same single-question-at-a-time layout, font, and answer
+  // shuffling. Add a Next button to the right; answers are required.
   const specs = [
     ['location', row.q_location, notEmpty([q.location_1, q.location_2, q.location_3, q.location_4])],
     ['impression', row.q_impression, notEmpty([q.impression_1, q.impression_2, q.impression_3, q.impression_4])],
-    ['activity', row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])] 
+    ['access', row.q_access, notEmpty([q.access_1, q.access_2, q.access_3, q.access_4, q.access_5])],
+    ['activity', row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])]
   ];
-  // Retain the original CSV positions for correct answer-key scoring.
+  const nextButton = '<div style="display:flex;justify-content:flex-end;margin-top:18px">' +
+    '<button type="button" class="jspsych-btn question-next" disabled>Next</button></div>';
   const orders = new Map();
   const steps = specs.map(([name, prompt, options], index) => {
     if (new Set(options).size !== options.length)
       throw new Error(`Duplicate answer choice in ${row.item_id}, question ${name}`);
     const shuffled = shuffleOptions(options);
     orders.set(name, shuffled);
-    const optionsHTML = shuffled.map((option, n) =>
+    const optionsHTML = shuffled.map(option =>
       `<label class="question-option"><input type="radio" name="answer-${name}" ` +
       `value="${option.sourceIndex}"><span>${esc(option.text)}</span></label>`
     ).join('');
@@ -590,7 +605,7 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
       `data-step="${index}" ${index === 0 ? '' : 'hidden'}>` +
       `<fieldset class="question-fieldset"><legend class="question-prompt">` +
       `<span class="question-number">${index + 1}.</span> ${esc(prompt)}</legend>` +
-      `<div class="question-options">${optionsHTML}</div></fieldset></section>`;
+      `<div class="question-options">${optionsHTML}</div></fieldset>` + nextButton + `</section>`;
   });
 
   const scale = [1, 2, 3, 4, 5, 6].map(value => {
@@ -606,10 +621,10 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }).join('');
 
   steps.push(
-    `<section class="question-step" data-step="3" hidden>` +
+    `<section class="question-step" data-step="4" hidden>` +
     `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-    `<span class="question-number">4.</span> ${esc(row.q_plausibility)}</legend>` +
-    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset></section>`
+    `<span class="question-number">5.</span> ${esc(row.q_plausibility)}</legend>` +
+    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`
   );
 
   return [{
@@ -617,11 +632,11 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
       `<div class="question-heading">${esc(itemLabel(row, position))} ` +
-      `<span id="question-progress">Question 1 of 4 · Select an answer to continue</span></div>` +
+      `<span id="question-progress">Question 1 of 5 · Select an answer, then click Next</span></div>` +
       `<div class="question-stage">${steps.join('')}</div></div>`,
     data: {
       ...baseData(row, position, assignment),
-      phase: 'questions', question_set: 'all_four_sequential',
+      phase: 'questions', question_set: 'all_five_sequential',
       plaus_type: q.plaus_type
     },
     on_load: () => {
@@ -638,15 +653,26 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         if (!input.matches('input[type="radio"]') || finished) return;
         const step = input.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const name = current < 3 ? specs[current][0] : 'plausibility';
+        const name = current < specs.length ? specs[current][0] : 'plausibility';
         answers[name] = Number(input.value);
+        // Keep response time measured at answer selection, not Next click.
         questionRTs[name] = Math.round(performance.now() - startedAt);
+        step.querySelector('.question-next').disabled = false;
+      }
 
-        if (current === 3) {
+      function handleNext(event) {
+        const button = event.target.closest('.question-next');
+        if (!button || button.disabled || finished) return;
+        const step = button.closest('.question-step');
+        if (!step || Number(step.dataset.step) !== current) return;
+        const name = current < specs.length ? specs[current][0] : 'plausibility';
+        if (answers[name] === undefined) return;
+
+        if (current === 4) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
+          container.removeEventListener('click', handleNext);
           const recorded = {
-            // Responses are now stored together in one question record.
             response: {},
             q_plausibility_rating: answers.plausibility,
             q_plausibility_index: answers.plausibility - 1,
@@ -654,8 +680,9 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             q_impression_correct: null,
             q1_rt_ms: questionRTs.location,
             q2_rt_ms: questionRTs.impression,
-            q3_rt_ms: questionRTs.activity,
-            q4_rt_ms: questionRTs.plausibility
+            q3_rt_ms: questionRTs.access,
+            q4_rt_ms: questionRTs.activity,
+            q5_rt_ms: questionRTs.plausibility
           };
           for (const [key] of specs) {
             const displayed = orders.get(key);
@@ -668,9 +695,9 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             recorded.response[key] = displayed[displayedIndex].text;
           }
           recorded.response.plausibility = answers.plausibility - 1;
-          recorded.q_location_correct = null; // subjective imagined viewpoint, not scored
+          recorded.q_location_correct = null; // subjective viewpoint, not scored
+          recorded.q_access_correct = answers.access === parseKey(row.access_key);
           recorded.q_activity_correct = answers.activity === parseKey(q.activity_key);
-          // Let the final selection be visible before leaving the page.
           requestAnimationFrame(() => jsPsych.finishTrial(recorded));
           return;
         }
@@ -681,10 +708,11 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         const next = container.querySelector(`.question-step[data-step="${current}"]`);
         next.hidden = false;
         next.classList.add('is-active');
-        progress.textContent = `Question ${current + 1} of 4 · Select an answer to continue`;
+        progress.textContent = `Question ${current + 1} of 5 · Select an answer, then click Next`;
         startedAt = performance.now();
       }
       container.addEventListener('change', handleAnswer);
+      container.addEventListener('click', handleNext);
     }
   }];
 }
@@ -1136,24 +1164,30 @@ async function launch() {
     validatePractice(PRACTICE_STORIES, rows);
     const assignment = await getAssignment();
     const qMap = new Map(questions.map(q => [q.item_id, q]));
-    const pid = crypto.randomUUID();
-    const prolificPid = new URLSearchParams(window.location.search).get('PROLIFIC_PID') || '';
+    // For the student/SONA study, use the participant ID from ?id= when provided.
+    // Otherwise generate a unique fallback ID. A separate session ID prevents
+    // repeat visits from overwriting one another's CSV files.
+    const urlParams = new URLSearchParams(window.location.search);
+    const sonaId = (urlParams.get('id') || '').trim();
+    const sessionId = crypto.randomUUID();
+    const participantId = sonaId || sessionId;
+    const participantIdSource = sonaId ? 'sona_url_id' : 'generated_uuid';
+    // URL IDs are stored unchanged in the data; only the filename is sanitized.
+    const safeFileId = participantId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'participant';
+    const outputFilename = `${safeFileId}_${sessionId}.csv`;
     const useDataPipe = CONFIG.mode === 'datapipe';
     const jsPsych = initJsPsych({
       on_finish: function() {
         if (!useDataPipe) {
-          jsPsych.data.get().localSave('csv', `pilot_${pid}_list${assignment.list}.csv`);
+          jsPsych.data.get().localSave('csv', `pilot_${safeFileId}_${sessionId}_list${assignment.list}.csv`);
           document.body.innerHTML = '<div id="boot-status">Pilot complete. Your CSV should download now.</div>';
-        } else if (CONFIG.prolificCompletionUrl) {
-          // The DataPipe extension also handles final submission. Do not add a second save trial.
-          window.location.href = CONFIG.prolificCompletionUrl;
         }
       },
       extensions: useDataPipe ? [{
         type: jsPsychExtensionPipe,
         params: {
           experiment_id: CONFIG.datapipeExperimentId,
-          filename: () => `${pid}.csv`,
+          filename: () => outputFilename,
           done_message: '<p>Thank you. Your responses have been saved. You may close this tab.</p>',
           on_save: result => {
             if (!result.ok) console.error('DataPipe reported that the upload was not completed.', result);
@@ -1162,8 +1196,11 @@ async function launch() {
       }] : []
     });
     jsPsych.data.addProperties({
-      participant_id: pid,
-      prolific_pid: prolificPid,
+      participant_id: participantId,
+      subject_id: participantId,
+      sona_id: sonaId,
+      participant_id_source: participantIdSource,
+      session_id: sessionId,
       list_num: assignment.list,
       assignment_method: useDataPipe ? 'datapipe_permuted_fixed_list_order' : 'pilot',
       allocation_slot: assignment.allocation_slot ?? null,
