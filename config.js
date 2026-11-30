@@ -12,7 +12,7 @@ window.EXPERIMENT_CONFIG = {
   // One required practice narrative before the 36 experimental narratives.
   // After the first round, participants may repeat it once (optional).
   practiceItems: 1,
-  breakAfterItems: [12, 24],
+  breakAfterItems: [18], // Exactly one break, after narrative 18 of 36
 
   // Present three required multiple-choice questions and one required 1–6 rating.
   // You may change this later after piloting burden/quality.

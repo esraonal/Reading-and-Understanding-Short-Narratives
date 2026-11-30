@@ -1154,6 +1154,28 @@ async function obtainConsent() {
   return decision;
 }
 
+// SONA replaces %SURVEY_CODE% in the Study URL with a unique code for each
+// sign-up. The code is not necessarily the student's SONA account ID.
+// Keep ?id= compatible with the existing SONA setup; also accept the common
+// ?survey_code= and ?sona_id= variants without changing the experiment URL.
+function readSonaIdentity(search) {
+  const params = new URLSearchParams(search);
+  const supplied = ['id', 'survey_code', 'sona_id']
+    .map(name => ({name, value: (params.get(name) || '').trim()}))
+    .filter(entry => entry.value !== '');
+  if (supplied.some(entry => /%SURVEY_CODE%/i.test(entry.value))) {
+    throw new Error('The SONA %SURVEY_CODE% placeholder was not replaced. Open the experiment through your SONA study link.');
+  }
+  if (new Set(supplied.map(entry => entry.value)).size > 1) {
+    throw new Error('Conflicting SONA codes in the study URL. Please use the link provided by SONA.');
+  }
+  const selected = supplied[0];
+  return {
+    code: selected ? selected.value : '',
+    source: selected ? `sona_url_${selected.name}` : 'generated_uuid'
+  };
+}
+
 async function launch() {
   try {
     if (!await obtainConsent()) return;
@@ -1162,16 +1184,17 @@ async function launch() {
     ]);
     validateData(rows, questions);
     validatePractice(PRACTICE_STORIES, rows);
+    // Validate any SONA code before consuming a DataPipe allocation slot.
+    const sonaIdentity = readSonaIdentity(window.location.search);
     const assignment = await getAssignment();
     const qMap = new Map(questions.map(q => [q.item_id, q]));
-    // For the student/SONA study, use the participant ID from ?id= when provided.
-    // Otherwise generate a unique fallback ID. A separate session ID prevents
-    // repeat visits from overwriting one another's CSV files.
-    const urlParams = new URLSearchParams(window.location.search);
-    const sonaId = (urlParams.get('id') || '').trim();
+    // SONA sends a study-specific survey code in the URL; preserve it in each
+    // data row. If opened outside SONA, use a distinct generated fallback ID.
+    // Keep a separate session ID so returning students cannot overwrite a CSV.
+    const sonaId = sonaIdentity.code;
     const sessionId = crypto.randomUUID();
     const participantId = sonaId || sessionId;
-    const participantIdSource = sonaId ? 'sona_url_id' : 'generated_uuid';
+    const participantIdSource = sonaIdentity.source;
     // URL IDs are stored unchanged in the data; only the filename is sanitized.
     const safeFileId = participantId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'participant';
     const outputFilename = `${safeFileId}_${sessionId}.csv`;
@@ -1190,7 +1213,21 @@ async function launch() {
           filename: () => outputFilename,
           done_message: '<p>Thank you. Your responses have been saved. You may close this tab.</p>',
           on_save: result => {
-            if (!result.ok) console.error('DataPipe reported that the upload was not completed.', result);
+            if (!result.ok) {
+              console.error('DataPipe reported that the upload was not completed.', result);
+              // An upload failure must never display the usual saved-data message.
+              // Partial responses may still be recoverable through DataPipe.
+              document.body.innerHTML =
+                '<main id="boot-status" role="alert">' +
+                '<h2>There was a problem saving your responses.</h2>' +
+                '<p>We could not confirm that your final responses were uploaded. ' +
+                'Some responses may already have been saved.</p>' +
+                '<p>Please contact the researcher through SONA and provide the ' +
+                'reference code below so your participation can be checked.</p>' +
+                '<p><strong>Reference code: ' + esc(participantId) + '</strong></p>' +
+                '<p>After noting this code, you may close this tab.</p>' +
+                '</main>';
+            }
           }
         }
       }] : []
@@ -1198,13 +1235,13 @@ async function launch() {
     jsPsych.data.addProperties({
       participant_id: participantId,
       subject_id: participantId,
-      sona_id: sonaId,
+      sona_id: sonaId, // retained for compatibility with earlier datasets
+      sona_survey_code: sonaId,
       participant_id_source: participantIdSource,
       session_id: sessionId,
       list_num: assignment.list,
       assignment_method: useDataPipe ? 'datapipe_permuted_fixed_list_order' : 'pilot',
-      allocation_slot: assignment.allocation_slot ?? null,
-      completed: false
+      allocation_slot: assignment.allocation_slot ?? null
     });
     const selected = selectList(rows, assignment.list);
     const ordered = jsPsych.randomization.shuffle(selected);
@@ -1271,9 +1308,8 @@ async function launch() {
       timeline.push(...makeContextTrials(row, position, assignment, false));
       timeline.push(...makeWordTrials(row, position, assignment));
       if (CONFIG.includeQuestions) timeline.push(...makeQuestionTrials(row, qMap.get(row.item_id), position, assignment, jsPsych));
-      if ([9, 18, 27].includes(position)) {
-        timeline.push(makeTextTrial(`Break ${position / 9} of 3. ` +
-          `You have completed ${position} of ${NUM_ITEMS} narratives. ` +
+      if (CONFIG.breakAfterItems.includes(position)) {
+        timeline.push(makeTextTrial(`Break. You have completed ${position} of ${NUM_ITEMS} narratives. ` +
           'You may take a break for as long as you need before continuing.'));
       }
     }
@@ -1291,5 +1327,5 @@ async function launch() {
 
 // Expose selected pure helpers for automated tests, without any side effects.
 window.NARRATIVE_UTILS = {parseCSV, validateData, cellFromNumber, listFromNumber,
-  assignedCell, selectList, normalizeAccess, words};
+  assignedCell, selectList, normalizeAccess, words, readSonaIdentity};
 launch();
