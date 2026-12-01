@@ -62,23 +62,34 @@ The tests verify all 12 lists: 36 unique experimental vignettes per list (plus o
 8. One break appears after vignette 18 (`breakAfterItems: [18]` in `config.js`); all 36 vignettes are presented, in randomized order.
 9. Four short final pages: an open-ended question, *What do you think this study was about?* (required; stored as `study_purpose_guess`), asked first so the later pages cannot suggest an answer; then language background, visual/auditory imagery (two items rated 0–10), and attention/reading experience. **Submit Response** ends the experiment.
 
-## 4. In-person school lab: SONA and Google Drive
+## 4. Running online through SONA
 
-This package is configured for **DataPipe mode** using the experiment ID in `config.js`, with GitHub Pages intended for hosting and an institution-approved Google Drive destination intended for saving responses. It has not been live-tested against the account. SONA handles lab appointments/credit, not data collection. The SONA survey code passed in the URL (`?id=`, `?survey_code=`, or `?sona_id=`) is stored in the data as `participant_id` / `sona_survey_code`; if none is given, a random ID is generated. To test with a local downloadable CSV instead, temporarily set `mode: 'pilot'` in `config.js`.
+Students take part on their own computers through a SONA online (external) study. Data go to DataPipe, which forwards them to your approved Google Drive folder, and SONA grants credit automatically when the data have been saved.
 
-Practice rows are tagged `task=practice`, `is_practice=true`, and `practice_attempt=1` or `2`, with ID `practice_bookmark_contest`. Repeated practice is kept separate from the 36 experimental vignettes. All experimental vignette trials are tagged `task=narrative` (an internal data code kept for compatibility). Exclude `task=practice` from the primary analyses. The included `tools/check_counts.py` excludes practice. Set `practiceItems: 0` in `config.js` to disable practice entirely (default: `1`).
+**SONA setup**
+1. **Study URL:** `https://<your-github-username>.github.io/<repository>/?id=%SURVEY_CODE%`. SONA replaces `%SURVEY_CODE%` with each sign-up's survey code. (`?survey_code=` and `?sona_id=` also work.)
+2. **Automatic credit:** once the Study URL contains `%SURVEY_CODE%`, the study's information page in SONA shows the Completion URLs. Copy the **client-side** one (it ends in `survey_code=XXXX`) into `sonaCompletionUrl` in `config.js`, unchanged. After a **successful** save, participants are sent to that URL with `XXXX` replaced by their survey code, which grants credit. If the save fails, there is no redirect: participants see an error message with their code, and you grant credit manually. Leave `sonaCompletionUrl` empty to grant all credit manually.
+3. **Duration and credit:** the consent form promises 0.5 credits per 30 minutes. Set the SONA duration and credit from the piloted length (e.g., 60 minutes = 1 credit).
 
-Before collecting study data, use a shared 12-list assignment ledger or approved server-side allocator across the lab computers; test automatic saving to your institution-approved secure location; and define when, if permitted, data will be deposited in OSF. Do not rely on independent random assignment in each browser to balance lists.
+**Participant IDs**
+- In DataPipe mode the study **will not start without a survey code**: a link with no code shows an error before the consent form, asking the student to use the SONA link. The code is checked before any list slot is used.
+- The code is stored unchanged as `participant_id` (also `sona_survey_code`); SONA links it to the student, so the data file contains no names. Each run also gets a random `session_id` and a `session_start_iso` timestamp, and the file is named `<code>_<session_id>.csv`, so a second run never overwrites the first.
+- A mistyped `sonaCompletionUrl` is also caught at startup with an error message, so check the link yourself after editing `config.js`.
 
-## 5. DataPipe deployment: allocate lists and save data
+**Test runs:** use IDs that start with `TEST` (e.g., `?id=TEST01`). They are saved and use a list slot like real sessions, but are flagged `is_test_run=true` and skipped by `tools/check_counts.py`. With `sonaCompletionUrl` set, a test run also ends at SONA's credit page, which will report the test code as unknown; that is expected. Before real data collection, delete test files from the Drive folder and reset DataPipe's condition counter. For quick local checks without DataPipe, set `mode: 'pilot'`.
 
-The current `config.js` mode is **datapipe**. Do not begin data collection until the GitHub Pages link and Google Drive data saves have been tested end-to-end.
+**Reloads and repeat attempts:** reloading the page starts a new session (new list slot, new file, same `participant_id`). `tools/check_counts.py` keeps only the first complete session per participant and marks the others. Abandoned sessions are recovered by DataPipe as `.partial.json` files and listed but not analysed.
 
-1. Confirm your DataPipe experiment uses an approved Google Drive folder, with **12 allocation conditions** (these correspond to counterbalancing lists, not fixed predicate × access assignments).
-2. Verify `config.js` has `mode: 'datapipe'` and the correct 12-character `datapipeExperimentId`, and host the project over HTTPS.
-3. Production maps the sequential 0–11 allocation slots through a fixed shuffled order `[7,2,11,4,9,0,5,1,10,6,3,8]` to the 12 lists. **This is allocation balance with a fixed permuted order, not independently reshuffled blocks.** Replacing dropouts and achieving equal *completed* numbers requires tracking list-specific completion counts. A specific list can be forced with `&list=0`–`&list=11` in the URL; this does not consume a DataPipe allocation slot.
-4. The DataPipe extension sends data after every trial, so partial sessions are recoverable from DataPipe, and submits the complete dataset at the end. If the final upload fails, the participant sees a reference code to report.
-5. Test real submissions and data access in your host environment before recruiting. Do not collect actual participants using pilot local downloads.
+Practice rows are tagged `task=practice` and `is_practice=true`, with ID `practice_bookmark_contest` (`practice_attempt` is intended to mark attempt 1 or 2 but is currently not saved: known issue). All experimental vignette trials are tagged `task=narrative` (an internal data code kept for compatibility). Exclude `task=practice` from the primary analyses; `tools/check_counts.py` already does. Set `practiceItems: 0` in `config.js` to disable practice entirely (default: `1`).
+
+## 5. DataPipe setup: list assignment and saving
+
+The current `config.js` mode is **datapipe**. Do not begin data collection until the GitHub Pages link, Google Drive saving, and the SONA credit redirect have been tested end-to-end.
+
+1. Confirm your DataPipe experiment saves to an approved Google Drive folder, has data collection enabled, and has **12 conditions** for condition assignment (these are the counterbalancing lists, not fixed predicate × access assignments).
+2. Verify `config.js` has `mode: 'datapipe'` and the correct 12-character `datapipeExperimentId`, and host the project over HTTPS (GitHub Pages).
+3. DataPipe's sequential 0–11 condition counter is mapped through a fixed shuffled order `[7,2,11,4,9,0,5,1,10,6,3,8]` to the 12 lists. **This balances allocations in blocks of 12 with a fixed order, not freshly reshuffled blocks.** Dropouts and reloads use slots too, so equal *completed* numbers require tracking list-specific completions (`list_counts.csv`). A specific list can be forced with `&list=0`–`&list=11` in the URL; this does not use a DataPipe slot.
+4. Data are staged after every trial and submitted in full at the end. If the final upload fails, the participant sees a reference code to report.
 
 ## 6. Data and checking coverage
 
@@ -86,13 +97,13 @@ Each jsPsych output CSV has one row per event, including labeled practice events
 
 On the question row (`phase=questions`), the plausibility score is `q_plausibility_rating` (1–6). Multiple-choice `q_*_answer` columns retain the **original 1-based option index** for scoring even after shuffling; `q_*_shown_at` records the displayed position, and `q_*_order` records the randomized display order. Question 3 is stored as `q_access_see_rating` and `q_access_hear_rating` (slider position, 0 = Not at all, 50 = Partly, 100 = Clearly), with the time of the last slider change in `q_access_see_rt` / `q_access_hear_rt`; compare these with the assigned `visual` and `auditory` columns. Only `q_activity_correct` is scored; location, impression source, and perceived access have no correct answer. (`access_key` in `data/stimuli.csv` is kept as a code for the assigned access condition: 1 = visual-only, 2 = auditory-only, 3 = both, 4 = neither.) The final event has `phase=end` and `completed=true`.
 
-Collect downloaded participant CSVs in a `results/` directory and run:
+Download the participant CSVs from the Drive folder into a `results/` directory and run:
 
 ```bash
 python3 tools/check_counts.py results
 ```
 
-It exports `list_counts.csv` (started/complete/valid by list), `condition_counts.csv` (valid observed item trials by condition), and `item_cell_counts.csv` (the 432 item × condition combinations). Completed counts can differ from assigned counts if participants drop out.
+Put DataPipe's `.partial.json` files in the same folder if you have them. The script writes `sessions.csv` (one row per file with its status: kept, duplicate, incomplete, test run, abandoned, or needs review; use it to reconcile with SONA credit), `list_counts.csv` (sessions started and completed, and participants kept, by list), `condition_counts.csv` (item trials by condition, kept sessions only), and `item_cell_counts.csv` (the 432 item × condition combinations, kept sessions only). Test runs are skipped, and only the first complete session per participant ID is counted.
 
 ## 7. Editing stimuli
 

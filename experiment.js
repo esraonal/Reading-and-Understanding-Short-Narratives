@@ -330,7 +330,10 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
     return {
       type: jsPsychHtmlKeyboardResponse,
       choices: [' '],
-      wait_for_key_release: true,
+      // Advance on key PRESS (standard self-paced reading): the sentence is
+      // replaced as soon as Space goes down. A key that is still held from the
+      // previous screen is ignored (jsPsych allow_held_key: false).
+      wait_for_key_release: false,
 
       stimulus:
         `<div class="reading-panel story-panel">` +
@@ -455,7 +458,10 @@ function makeWordTrials(row, position, assignment) {
     }
     return {
       type: jsPsychHtmlKeyboardResponse,
-      choices: [' '], wait_for_key_release: true,
+      // Advance on key PRESS: the next word appears as soon as Space goes down,
+      // so each word is on screen exactly for its recorded rt. Holding Space
+      // does not advance further words (jsPsych allow_held_key: false).
+      choices: [' '], wait_for_key_release: false,
       stimulus: movingWindowHTML(continuation, index, position, row),
       on_load: () => {
         if (index === 0) { criticalStartedAt = performance.now(); criticalRTSum = 0; }
@@ -1356,20 +1362,51 @@ function readSonaIdentity(search) {
   };
 }
 
+// Test runs: use participant IDs that start with TEST (e.g., ?id=TEST01). They
+// are saved like real sessions but flagged (is_test_run) and skipped by
+// tools/check_counts.py.
+function isTestId(id) { return /^TEST/i.test(String(id || '')); }
+
+// SONA's client-side completion URL with the participant's survey code filled
+// in. SONA shows the URL ending in survey_code=XXXX; that placeholder is replaced.
+function buildSonaCreditUrl(template, surveyCode) {
+  let url;
+  try { url = new URL(template); } catch (e) {
+    throw new Error('config.js sonaCompletionUrl is not a valid web address');
+  }
+  if (!/webstudy_credit\.aspx$/i.test(url.pathname) ||
+      !url.searchParams.get('experiment_id') || !url.searchParams.get('credit_token') ||
+      !url.searchParams.has('survey_code'))
+    throw new Error('config.js sonaCompletionUrl must be the client-side Completion URL copied ' +
+      'from SONA (webstudy_credit.aspx with experiment_id, credit_token and survey_code)');
+  if (!surveyCode) throw new Error('No SONA survey code is available for granting credit');
+  url.searchParams.set('survey_code', surveyCode);
+  return url.toString();
+}
+
 async function launch() {
   try {
+    // Check the participant code BEFORE the consent form. The online study must
+    // be opened from the SONA link, which adds the survey code (?id=...).
+    // Pilot mode still runs without one, using a generated ID.
+    const sonaIdentity = readSonaIdentity(window.location.search);
+    if (CONFIG.mode === 'datapipe' && !sonaIdentity.code)
+      throw new Error('this link is missing your SONA participant code. ' +
+        'Please open the study from the link on the SONA website');
+    const sonaCompletionUrl = String(CONFIG.sonaCompletionUrl || '').trim();
+    if (CONFIG.mode === 'datapipe' && sonaCompletionUrl)
+      buildSonaCreditUrl(sonaCompletionUrl, sonaIdentity.code); // configuration check only
     if (!await obtainConsent()) return;
     const [rows, questions] = await Promise.all([
       loadCSV('data/stimuli.csv'), loadCSV('data/questions.csv')
     ]);
     validateData(rows, questions);
     validatePractice(PRACTICE_STORIES, rows);
-    // Validate any SONA code before consuming a DataPipe allocation slot.
-    const sonaIdentity = readSonaIdentity(window.location.search);
     const assignment = await getAssignment();
     const qMap = new Map(questions.map(q => [q.item_id, q]));
     // SONA sends a study-specific survey code in the URL; preserve it in each
-    // data row. If opened outside SONA, use a distinct generated fallback ID.
+    // data row. Only in pilot mode can the study run without one; it then
+    // uses a generated ID.
     // Keep a separate session ID so returning students cannot overwrite a CSV.
     const sonaId = sonaIdentity.code;
     const sessionId = crypto.randomUUID();
@@ -1379,11 +1416,22 @@ async function launch() {
     const safeFileId = participantId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'participant';
     const outputFilename = `${safeFileId}_${sessionId}.csv`;
     const useDataPipe = CONFIG.mode === 'datapipe';
+    // Set by DataPipe's on_save, which runs BEFORE the on_finish below.
+    let saveSucceeded = false;
     const jsPsych = initJsPsych({
       on_finish: function() {
         if (!useDataPipe) {
           jsPsych.data.get().localSave('csv', `pilot_${safeFileId}_${sessionId}_list${assignment.list}.csv`);
           document.body.innerHTML = '<div id="boot-status">Pilot complete. Your CSV should download now.</div>';
+          return;
+        }
+        // Automatic SONA credit, only once DataPipe has confirmed the save.
+        // If the save failed, the error message from on_save stays on screen.
+        if (saveSucceeded && sonaCompletionUrl) {
+          document.body.innerHTML = '<main id="boot-status" role="status">' +
+            '<p>Thank you. Your responses have been saved.</p>' +
+            '<p>Returning you to SONA to grant your credit…</p></main>';
+          window.location.assign(buildSonaCreditUrl(sonaCompletionUrl, sonaId));
         }
       },
       extensions: useDataPipe ? [{
@@ -1393,6 +1441,7 @@ async function launch() {
           filename: () => outputFilename,
           done_message: '<p>Thank you. Your responses have been saved. You may close this tab.</p>',
           on_save: result => {
+            saveSucceeded = Boolean(result.ok);
             if (!result.ok) {
               console.error('DataPipe reported that the upload was not completed.', result);
               // An upload failure must never display the usual saved-data message.
@@ -1421,7 +1470,9 @@ async function launch() {
       session_id: sessionId,
       list_num: assignment.list,
       assignment_method: assignment.method,
-      allocation_slot: assignment.allocation_slot ?? null
+      allocation_slot: assignment.allocation_slot ?? null,
+      is_test_run: isTestId(participantId),
+      session_start_iso: new Date().toISOString()
     });
     const selected = selectList(rows, assignment.list);
     const ordered = jsPsych.randomization.shuffle(selected);
@@ -1508,5 +1559,6 @@ async function launch() {
 
 // Expose selected pure helpers for automated tests, without any side effects.
 window.NARRATIVE_UTILS = {parseCSV, validateData, cellFromNumber, listFromNumber,
-  assignedCell, selectList, normalizeAccess, words, readSonaIdentity};
+  assignedCell, selectList, normalizeAccess, words, readSonaIdentity,
+  buildSonaCreditUrl, isTestId};
 launch();

@@ -20,7 +20,17 @@ window.EXPERIMENT_CONFIG = {
   // You may change this later after piloting burden/quality.
   includeQuestions: true,
 
+  // SONA automatic credit (online study). In SONA, set the Study URL to
+  //   https://<your-github-username>.github.io/<repository>/?id=%SURVEY_CODE%
+  // then copy the "client-side" Completion URL from the study's information page
+  // and paste it below, exactly as SONA shows it, e.g.
+  //   'https://yourschool.sona-systems.com/webstudy_credit.aspx?experiment_id=123&credit_token=abc123&survey_code=XXXX'
+  // After the data are saved successfully, participants are sent to this URL
+  // with XXXX replaced by their own survey code, which grants credit in SONA.
+  // Leave it empty ('') to grant credit manually instead.
+  sonaCompletionUrl: '',
+
   // Optional: insert a complete Prolific return URL after data collection is configured.
-  // (Not used by the current in-person SONA setup.)
+  // (Not used: this study recruits through SONA.)
   prolificCompletionUrl: ''
 };
