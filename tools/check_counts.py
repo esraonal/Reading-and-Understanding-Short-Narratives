@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Audit completed participants, counterbalancing lists, and item x cell coverage.
 
+Experimental vignette trials are tagged task=narrative in the data (an internal
+code kept for compatibility); practice trials (task=practice) are excluded.
+
 Usage: python3 tools/check_counts.py /path/to/participant_csv_files
 Outputs in current working directory:
   list_counts.csv, condition_counts.csv, item_cell_counts.csv

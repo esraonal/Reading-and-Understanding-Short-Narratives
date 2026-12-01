@@ -1,0 +1,36 @@
+{
+  "source_docx": "narratives_36_final_version_revised.docx (final version, researcher's upload of 2026-11-30 20:07)",
+  "method": "For each vignette, the five context sentences are the narrative paragraph with its access slot (access_start_sentence to access_end_sentence) replaced by the listed access sentence(s) for each condition (Both, Visual-only, Auditory-only, Neither). The narrative paragraph's own access wording is an example only and is not used. The critical sentence is the {looks | sounds | seems} line with the assigned predicate; question 2 uses looked/sounded/seemed accordingly. Questions, options, and the 1-6 agreement scale are taken from each vignette's question list.",
+  "revisions_in_docx_since_narratives_36_final_version": [
+    {"item": 3, "change": "Last context sentence: 'an alert on your monitor' -> 'an alert on your console' (matches the access sentences)."},
+    {"item": 5, "change": "Q5: 'had a reason to be surprised' -> 'had a reason to feel surprised'."},
+    {"item": 7, "change": "Q4 option: 'Go through audience questions' -> 'Going through audience questions'."},
+    {"item": 9, "condition": "auditory_only", "change": "Removed contradictory 'around the corner' placement; now parallel to the neither version."},
+    {"item": 10, "change": "Q2 option: 'You, the program coordinator' -> 'You, the person in charge of scheduling'."},
+    {"item": 13, "change": "All versions: 'return to your desk outside'; 'but it is around the corner' -> 'but the window is around the corner'. Jack renamed Noah."},
+    {"item": 14, "change": "Q1/Q2/Q3 location: 'front desk' -> 'your desk outside' / 'You, the staff member'."},
+    {"item": 17, "change": "Q2 option: 'One of the other dancers' -> 'One of the dancers'."},
+    {"item": 18, "change": "Q4 distractor: 'Arranging press badges on the table' -> 'Checking the press list'."},
+    {"item": 19, "change": "Q2 option: 'You, a conference staff' -> 'You, the conference staff member'."},
+    {"item": 20, "change": "Q3/Q4: 'audition room' -> 'studio'."},
+    {"item": 22, "condition": "auditory_only, neither", "change": "'Your station is far from the kitchen door' -> 'A wall separates your station from the kitchen'. Daniel renamed Victor."},
+    {"item": 23, "change": "Q4: 'while the doctor examined Anthony' -> 'while the doctor was treating Anthony'. Michael renamed Anthony."},
+    {"item": 26, "change": "Alex renamed Liam."},
+    {"item": 28, "change": "Activity moved to 'a binder at the front desk'; 'although' -> 'but'; Q3 'talking with the staff member for adoption'."},
+    {"item": 29, "change": "All versions: 'the newsroom door around the corner'. Critical: 'as the meeting continues' -> 'as the editing continues'."},
+    {"item": 32, "condition": "auditory_only, neither", "change": "Removed 'around the corner' from the auditory-only seat; removed 'also' in neither."},
+    {"item": 34, "change": "'exit kiosk'/'exit booth' -> 'exit gate'; last context sentence: 'declined at the gate.' -> 'declined.'"},
+    {"item": 35, "change": "Auditory-only: double 'but' fixed. Stray leading 'T ' in the Both sentence removed."},
+    {"item": 36, "change": "Both/auditory-only now end 'with the audio on'. Auditory-only/neither keep 'hidden Mara’s camera feed so only her shared screen is visible' (researcher's choice; the shared screen remains visible in those conditions)."},
+    {"scope": "all items", "change": "Q1: 'how did you imagine the scene with X?' -> 'where were you imagining the scene with X from?'; option 'From a viewpoint outside both rooms/locations' -> 'From somewhere else (e.g., above or outside both rooms/locations)' (each item keeps its own rooms/locations wording)."},
+    {"scope": "all items", "change": "Q2: 'Who thought that' -> 'Who had the impression that'; option 'The narrator, who is telling the story' -> 'The narrator (the voice describing the events)'. First option is 'You, the [role]' in every item: item 3 'You, the training center staff member', item 5 'You, the radio station staff member', item 12 'You, the person helping organize the mock trial'."},
+    {"scope": "all items", "change": "Q5: 'Based on the story, X had a reason to feel Y.' -> 'It made sense for X to feel Y.' The DOCX and the experiment now contain no 'story' wording."},
+    {"scope": "all items", "change": "Q3 replaced: 'While X ..., what could you tell from [place]?' with 5 options -> two ratings on one screen: '3a) While X ..., how well could you see him/her/them from [place]?' and '3b) How well could you hear him/her/them?', each Clearly / Partly / Not at all (fixed order, no correct answer). Pronouns follow the previous Q3 options (24 him, 11 her, 1 them for Mel). Columns access_1-access_5 removed from questions.csv; q_access replaced by q_access_see and q_access_hear in stimuli.csv."}
+  ],
+  "csv_only_changes": [
+    {"scope": "all items", "note": "Non-breaking spaces in the DOCX converted to ordinary spaces."},
+    {"item": 25, "condition": "auditory_only, neither", "note": "The access text is two sentences; both are kept together as context_4 so every version has five context steps (wording unchanged by request)."},
+    {"items": [2, 6, 17, 18, 24, 29, 34, 36], "note": "access_type / access_setup / visual_via / audio_via corrected to match the access text. Per-vignette access_type counts: 13 physical, 15 electronic, 8 hybrid."},
+    {"items": [13, 22, 23, 26, 29], "note": "design/critical_word_*_audit.csv rows for changed critical sentences re-measured (Chrome, Arial 28 px, 22 px gaps); all other rows unchanged."}
+  ]
+}

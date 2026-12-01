@@ -1,6 +1,6 @@
 'use strict';
 
-// Practice is deliberately unrelated to the research narratives:
+// Practice is deliberately unrelated to the research vignettes:
 // no observer-perspective setup, sensory-access condition, or
 // looks/sounds/seems critical predicate. Only the reading and answering
 // interface matches the main experiment.
@@ -44,6 +44,6 @@ window.PRACTICE_STORIES = [{
       },
 
     ],
-    rating_prompt: 'The sequence of events in the story was easy to follow.'
+    rating_prompt: 'The sequence of events in the vignette was easy to follow.'
   }
 }];

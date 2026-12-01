@@ -1,6 +1,8 @@
-/* Original 12-list counterbalancing test, adapted only for the revised
-   5 context sentences + critical sentence and 3 MCQ + 1 rating design.
-   Run: node tools/test_design.mjs */
+/* 12-list counterbalancing test for the current design:
+   5 cumulative context sentences + a word-by-word critical sentence per vignette;
+   per vignette: 3 multiple-choice questions, a see/hear rating pair (question 3), and one 1–6 agreement rating;
+   one practice vignette (3 multiple-choice questions + one 1–6 rating) with one optional repeat.
+   Run from the project folder: node tools/test_design.mjs */
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
@@ -37,7 +39,7 @@ async function buildList(list) {
   const win = {
     EXPERIMENT_CONFIG: {
       mode: 'pilot', practiceItems: 1, fixationMs: 350,
-      breakAfterItems: [12, 24], includeQuestions: true
+      breakAfterItems: [18], includeQuestions: true
     },
     location: {href: `http://localhost:8000/?list=${list}`, search: `?list=${list}`}
   };
@@ -81,7 +83,7 @@ for (let list = 0; list < 12; list++) {
   const questions = main.filter(t => t.data.phase === 'questions');
   const predicates = words.filter(t => t.data.region === 'predicate');
   assert.equal(predicates.length, 36);
-  assert.equal(sentences.length, 180, '5 context sentences x 36 narratives');
+  assert.equal(sentences.length, 180, '5 context sentences x 36 vignettes');
   assert.equal(questions.length, 36);
   const cells = Array(12).fill(0);
   const items = new Set();
@@ -107,6 +109,7 @@ for (let list = 0; list < 12; list++) {
     assert.deepEqual(Array.from(ctx,t=>t.data.visible_sentence_count), [1,2,3,4,5]);
     assert.deepEqual(Array.from(ctx,t=>t.data.sentence), ['context_1','context_2','context_3','context_4','context_5']);
     assert.ok(ctx.every(t => t.data.min_sentence_display_ms === 1000));
+    assert.ok(ctx.every(t => t.stimulus.includes('>Vignette ')), 'Counter uses "Vignette N of 36"');
     const row = rows.find(r => Number(r.item_num)===n && r.predicate===ctx[0].data.predicate && r.access===ctx[0].data.access);
     for (let i=0;i<5;i++) assert.ok(ctx[i].stimulus.includes(row[`context_${i+1}`].replace(/&/g, '&amp;').replace(/</g,'&lt;')),
       `Context text mismatch at item ${n}, sentence ${i+1}`);
@@ -120,15 +123,32 @@ for (let list = 0; list < 12; list++) {
   }
   for (const trial of questions) {
     const d = trial.data;
-    assert.equal(d.question_set,'all_four_sequential');
-    assert.equal((trial.stimulus.match(/class="question-step/g) || []).length, 4);
-    assert.equal((trial.stimulus.match(/class="question-option"/g) || []).length, 12);
-    assert.equal((trial.stimulus.match(/id="question-rating-/g) || []).length,6);
-    assert.ok(trial.stimulus.includes('Question 1 of 4'));
-    const source=rows.find(r => r.item_id === d.item_id && r.predicate===d.predicate && r.access===d.access);
+    assert.equal(d.question_set,'all_five_sequential');
+    assert.equal((trial.stimulus.match(/class="question-step/g) || []).length, 5);
     const lookup=qMap.get(d.item_id);
-    assert.ok(source.q_location.includes('At the end of the story') || source.q_location.length);
+    const nOptions = ['location','impression','activity'].reduce((sum, f) =>
+      sum + [1,2,3,4].filter(i => (lookup[`${f}_${i}`] || '').trim()).length, 0);
+    assert.equal(nOptions, 12, '4 location + 4 impression + 4 activity options');
+    // Question 3: two fixed-order perceived-access ratings (see, hear), 3 points each.
+    assert.equal((trial.stimulus.match(/class="question-option"/g) || []).length, nOptions + 6);
+    assert.equal((trial.stimulus.match(/name="answer-see"/g) || []).length, 3);
+    assert.equal((trial.stimulus.match(/name="answer-hear"/g) || []).length, 3);
+    assert.ok(/>Clearly<.*>Partly<.*>Not at all</s.test(trial.stimulus), 'Access scale in fixed order');
+    assert.equal((trial.stimulus.match(/id="question-rating-/g) || []).length,6);
+    assert.ok(trial.stimulus.includes('Question 1 of 5'));
+    const source=rows.find(r => r.item_id === d.item_id && r.predicate===d.predicate && r.access===d.access);
+    assert.ok(source.q_location.length);
     assert.ok(source.q_impression.includes({looks:'looked',sounds:'sounded',seems:'seemed'}[d.predicate]));
+    assert.ok(trial.stimulus.includes(source.q_access_see.replace(/&/g,'&amp;')));
+    assert.ok(trial.stimulus.includes(source.q_access_hear.replace(/&/g,'&amp;')));
+    assert.ok(/^While .+, how well could you see (him|her|them) from .+\?$/.test(source.q_access_see));
+    assert.ok(/^How well could you hear (him|her|them)\?$/.test(source.q_access_hear));
+    assert.ok(source.q_location.startsWith('When you read the last sentence, where were you imagining the scene with '));
+    assert.ok(source.q_impression.startsWith('Who had the impression that '));
+    assert.ok(source.q_plausibility.startsWith('It made sense for '));
+    assert.ok(lookup.impression_1.startsWith('You, the '), 'Q2 first option names your role');
+    assert.equal(lookup.impression_3, 'The narrator (the voice describing the events)');
+    assert.ok(lookup.location_3.startsWith('From somewhere else (e.g., above or outside both '));
     assert.ok(trial.stimulus.includes(source.q_plausibility.replace(/&/g,'&amp;')));
     assert.equal([lookup.location_1,lookup.location_2,lookup.location_3,lookup.location_4].filter(Boolean).length,4);
     assert.equal([lookup.impression_1,lookup.impression_2,lookup.impression_3,lookup.impression_4].filter(Boolean).length,4);
@@ -142,7 +162,7 @@ for (let list = 0; list < 12; list++) {
   assert.equal((practiceQ.stimulus.match(/id="practice-rating-/g)||[]).length,6);
   assert.equal(timeline.filter(t => typeof t.conditional_function==='function').length,1,
     'One optional repeat of the required practice');
-  console.log(`PASS list ${list}: 36 unique items, 5 context sentences, 4 questions, 3 per cell`);
+  console.log(`PASS list ${list}: 36 unique items, 5 context sentences, 5 questions, 3 per cell`);
 }
 assert.equal(byItem.size,36);
 for (const [id, cells] of byItem) assert.equal(cells.size,12,`${id} not rotated across all cells`);

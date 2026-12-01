@@ -1,8 +1,8 @@
 'use strict';
 
 // 3 predicates x 4 access conditions = 12 cells.
-// Each participant reads THREE DIFFERENT narratives per cell (36 narratives total).
-// Across 12 counterbalancing lists each narrative appears once in every cell.
+// Each participant reads THREE DIFFERENT vignettes per cell (36 vignettes total).
+// Across 12 counterbalancing lists each vignette appears once in every cell.
 const PREDICATES = ['looks', 'sounds', 'seems'];
 const ACCESSES = ['both', 'visual_only', 'auditory_only', 'neither'];
 const NUM_ITEMS = 36;
@@ -26,10 +26,10 @@ const NUM_PRACTICE = CONFIG.practiceItems === undefined ? 1 : Number(CONFIG.prac
 
 
 // The CSV uses e.g. "visual_only" rather than "visual-only".
-// The participant's LIST is fixed, but the CONDITION varies across narratives.
+// The participant's LIST is fixed, but the CONDITION varies across vignettes.
 
 function parseCSV(csv) {
-  const text = csv.replace(/^\uFEFF/, '');
+  const text = csv.replace(/^﻿/, '');
   const records = [];
   let row = [], field = '', inQuotes = false;
   for (let i = 0; i < text.length; i++) {
@@ -101,7 +101,7 @@ function validateData(rows, questionRows) {
     if (parseKey(row.access_key) < 1 || parseKey(row.access_key) > 4)
       throw new Error(`Invalid access answer key in ${key}`);
   }
-  if (itemIds.size !== NUM_ITEMS) throw new Error(`Expected 36 distinct narratives, found ${itemIds.size}.`);
+  if (itemIds.size !== NUM_ITEMS) throw new Error(`Expected 36 distinct vignettes, found ${itemIds.size}.`);
   for (const predicate of PREDICATES) {
     for (const access of ACCESSES) {
       const subset = rows.filter(r => r.predicate === predicate && normalizeAccess(r.access) === access);
@@ -148,7 +148,7 @@ function selectList(rows, listNum) {
     const cell = assignedCell(itemNum, listNum);
     const row = lookup.get(`${itemNum}|${cell.predicate}|${cell.access}`);
     if (!row) throw new Error(`Missing stimulus for item ${itemNum}, ${cell.predicate} x ${cell.access}`);
-    if (items.has(row.item_id)) throw new Error(`Repeated narrative in list ${listNum}: ${row.item_id}`);
+    if (items.has(row.item_id)) throw new Error(`Repeated vignette in list ${listNum}: ${row.item_id}`);
     items.add(row.item_id);
     selected.push(row);
     perCell[cell.cell]++;
@@ -158,22 +158,38 @@ function selectList(rows, listNum) {
   return selected;
 }
 
+// Optional researcher-directed list replacement: ?id=SONACODE&list=0 ... &list=11.
+// Invalid or duplicate list values must not silently select a different list.
+function readListOverride(params) {
+  const values = params.getAll('list');
+  if (!values.length) return null;
+  if (values.length !== 1 || !/^(?:[0-9]|10|11)$/.test(values[0]))
+    throw new Error('Invalid list override: use exactly one &list= value from 0 to 11.');
+  return Number(values[0]);
+}
+
 async function getAssignment() {
   const url = new URL(window.location.href);
+  const override = readListOverride(url.searchParams);
   if (CONFIG.mode === 'datapipe') {
     if (!/^[A-Za-z0-9]{12}$/.test(CONFIG.datapipeExperimentId))
       throw new Error('Set a valid 12-character datapipeExperimentId in config.js.');
+    if (override !== null) {
+      // A targeted replacement uses the requested counterbalanced list and
+      // does not consume a slot in DataPipe's automatic assignment sequence.
+      return {list: override, allocation_slot: null, method: 'manual_url_list_override'};
+    }
     // DataPipe issues 0..11 sequentially. Translate through a fixed permutation
     // of the 12 LIST IDs, not through a fixed predicate/access condition.
     const allocationNumber = Number(await jsPsychExtensionPipe.getCondition(CONFIG.datapipeExperimentId));
     if (!Number.isInteger(allocationNumber) || allocationNumber < 0 || allocationNumber >= NUM_LISTS)
       throw new Error(`Invalid DataPipe assignment: ${allocationNumber}`);
-    return {list: ALLOCATION_LIST_ORDER[allocationNumber], allocation_slot: allocationNumber};
+    return {list: ALLOCATION_LIST_ORDER[allocationNumber], allocation_slot: allocationNumber,
+      method: 'datapipe_permuted_fixed_list_order'};
   }
   if (CONFIG.mode !== 'pilot') throw new Error('mode must be "pilot" or "datapipe".');
-  // Pilot override: /?list=0 ... /?list=11 (NOT a predicate/access override).
-  const override = url.searchParams.get('list');
-  return listFromNumber(override === null ? Math.floor(Math.random() * NUM_LISTS) : Number(override));
+  return {...listFromNumber(override === null ? Math.floor(Math.random() * NUM_LISTS) : override),
+    method: 'pilot'};
 }
 
 function baseData(row, position, assignment) {
@@ -200,25 +216,25 @@ function baseData(row, position, assignment) {
 }
 
 function itemLabel(row, position) {
-  return row.is_practice ? 'Practice narrative' : `Narrative ${position} of ${NUM_ITEMS}`;
+  return row.is_practice ? 'Practice vignette' : `Vignette ${position} of ${NUM_ITEMS}`;
 }
 
 function validatePractice(stories, experimentalRows) {
   if (!Number.isInteger(NUM_PRACTICE) || NUM_PRACTICE < 0 || NUM_PRACTICE > 1)
     throw new Error('config.js practiceItems must be 0 or 1.');
   if (stories.length < NUM_PRACTICE)
-    throw new Error(`Expected ${NUM_PRACTICE} practice stories, found ${stories.length}.`);
+    throw new Error(`Expected ${NUM_PRACTICE} practice vignettes, found ${stories.length}.`);
   const mainIds = new Set(experimentalRows.map(row => row.item_id));
   const ids = new Set();
   for (const {row, options} of stories.slice(0, NUM_PRACTICE)) {
     if (!row.is_practice || ids.has(row.item_id) || mainIds.has(row.item_id))
-      throw new Error(`Practice narrative IDs must be unique and separate: ${row.item_id}`);
+      throw new Error(`Practice vignette IDs must be unique and separate: ${row.item_id}`);
     ids.add(row.item_id);
     if (options.item_id !== row.item_id ||
         !Array.isArray(row.practice_sentences) || row.practice_sentences.length !== 5 ||
         row.practice_sentences.some(s => typeof s !== 'string' || !s.trim()) ||
         !row.practice_continuation || !words(row.practice_continuation).length)
-      throw new Error(`Invalid independent practice story: ${row.item_id}`);
+      throw new Error(`Invalid independent practice vignette: ${row.item_id}`);
     if (!Array.isArray(options.questions) || options.questions.length !== 3 ||
         !options.rating_prompt || typeof options.rating_prompt !== 'string')
       throw new Error(`Practice must have three comprehension questions and one rating: ${row.item_id}`);
@@ -245,7 +261,7 @@ function minimumSentenceMs(text) {
   return 1000;
 }
 
-// Lock each narrative at its existing measured size, then remove the hidden
+// Lock each vignette at its existing measured size, then remove the hidden
 // sizing guide so only text actually revealed can scroll. The window keeps
 // its original dimensions; no instruction or critical-word layout is changed.
 function prepareNarrativeScroll(allowScrollToCurrent) {
@@ -254,7 +270,7 @@ function prepareNarrativeScroll(allowScrollToCurrent) {
   const guide = body?.querySelector('.context-size-guide');
   if (!panel || !body || !guide) return;
 
-  // Measure with the full-story guide still in place. Preserve that exact
+  // Measure with the full-vignette guide still in place. Preserve that exact
   // panel height when hiding the guide, so the outer window does not jump.
   const height = Math.ceil(panel.getBoundingClientRect().height);
   panel.style.height = `${height}px`;
@@ -279,7 +295,7 @@ function makeContextTrials(row, position, assignment, showInstructions = false) 
     : Array.from({length:5}, (_, i) => [`context_${i + 1}`, row[`context_${i + 1}`]]);
 
   // Reserve enough space for all five sentences on every context screen.
-  // The guide is invisible; it keeps each narrative's box at one stable height.
+  // The guide is invisible; it keeps each vignette's box at one stable height.
   const fullContext = segments.map(([, sentence], n) =>
     `<p class="context-sentence${n === segments.length - 1 ? ' context-current' : ''}">${esc(sentence.trim())}</p>`
   ).join('');
@@ -505,7 +521,7 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
-      `<div class="question-heading">Practice narrative ` +
+      `<div class="question-heading">Practice vignette ` +
       `<span id="question-progress">Question 1 of 4 · Select an answer, then click Next</span></div>` +
       `<div class="question-stage">${sections.join('')}</div></div>`,
     data: {
@@ -578,21 +594,31 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
+// Perceived-access ratings (question 3): fixed order, NOT shuffled (ordinal).
+// Stored codes: 2 = Clearly, 1 = Partly, 0 = Not at all. There is no correct
+// answer; compare with the assigned access (visual/auditory columns) in analysis.
+const ACCESS_SCALE = [['Clearly', 2], ['Partly', 1], ['Not at all', 0]];
+
 function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   if (row.is_practice)
     return makePracticeQuestionTrials(row, q, position, assignment, jsPsych);
-  // Preserve the same single-question-at-a-time layout, font, and answer
-  // shuffling. Add a Next button to the right; answers are required.
-  const specs = [
-    ['location', row.q_location, notEmpty([q.location_1, q.location_2, q.location_3, q.location_4])],
-    ['impression', row.q_impression, notEmpty([q.impression_1, q.impression_2, q.impression_3, q.impression_4])],
-    ['access', row.q_access, notEmpty([q.access_1, q.access_2, q.access_3, q.access_4, q.access_5])],
-    ['activity', row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])]
-  ];
+  // One question at a time with a Next button; every answer is required.
+  // Step order: 1 location, 2 impression source, 3 see/hear ratings,
+  // 4 observer activity, 5 plausibility (1–6).
+  const choiceSpecs = {
+    location: [row.q_location, notEmpty([q.location_1, q.location_2, q.location_3, q.location_4])],
+    impression: [row.q_impression, notEmpty([q.impression_1, q.impression_2, q.impression_3, q.impression_4])],
+    activity: [row.q_activity, notEmpty([q.activity_1, q.activity_2, q.activity_3, q.activity_4])]
+  };
+  const STEPS = ['location', 'impression', 'access', 'activity', 'plausibility'];
   const nextButton = '<div style="display:flex;justify-content:flex-end;margin-top:18px">' +
     '<button type="button" class="jspsych-btn question-next" disabled>Next</button></div>';
   const orders = new Map();
-  const steps = specs.map(([name, prompt, options], index) => {
+  const stepOpen = index => `<section class="question-step${index === 0 ? ' is-active' : ''}" ` +
+    `data-step="${index}" ${index === 0 ? '' : 'hidden'}>`;
+
+  function choiceStep(name, index) {
+    const [prompt, options] = choiceSpecs[name];
     if (new Set(options).size !== options.length)
       throw new Error(`Duplicate answer choice in ${row.item_id}, question ${name}`);
     const shuffled = shuffleOptions(options);
@@ -601,12 +627,24 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
       `<label class="question-option"><input type="radio" name="answer-${name}" ` +
       `value="${option.sourceIndex}"><span>${esc(option.text)}</span></label>`
     ).join('');
-    return `<section class="question-step${index === 0 ? ' is-active' : ''}" ` +
-      `data-step="${index}" ${index === 0 ? '' : 'hidden'}>` +
+    return stepOpen(index) +
       `<fieldset class="question-fieldset"><legend class="question-prompt">` +
       `<span class="question-number">${index + 1}.</span> ${esc(prompt)}</legend>` +
       `<div class="question-options">${optionsHTML}</div></fieldset>` + nextButton + `</section>`;
-  });
+  }
+
+  function accessStep(index) {
+    const rating = (key, prompt, numbered, extraStyle) =>
+      `<fieldset class="question-fieldset"${extraStyle}><legend class="question-prompt">` +
+      (numbered ? `<span class="question-number">${index + 1}.</span> ` : '') + `${esc(prompt)}</legend>` +
+      `<div class="question-options">` + ACCESS_SCALE.map(([label, code]) =>
+        `<label class="question-option"><input type="radio" name="answer-${key}" value="${code}">` +
+        `<span>${esc(label)}</span></label>`).join('') + `</div></fieldset>`;
+    return stepOpen(index) +
+      rating('see', row.q_access_see, true, '') +
+      rating('hear', row.q_access_hear, false, ' style="margin-top:30px"') +
+      nextButton + `</section>`;
+  }
 
   const scale = [1, 2, 3, 4, 5, 6].map(value => {
     const endpoint = value === 1
@@ -619,13 +657,18 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
       `<label for="question-rating-${value}">` +
       `<span class="likert-number">${value}</span>${endpoint}</label></li>`;
   }).join('');
-
-  steps.push(
-    `<section class="question-step" data-step="4" hidden>` +
+  const plausibilityStep = index => stepOpen(index) +
     `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-    `<span class="question-number">5.</span> ${esc(row.q_plausibility)}</legend>` +
-    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`
-  );
+    `<span class="question-number">${index + 1}.</span> ${esc(row.q_plausibility)}</legend>` +
+    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`;
+
+  const steps = STEPS.map((name, index) =>
+    name === 'access' ? accessStep(index)
+      : name === 'plausibility' ? plausibilityStep(index)
+        : choiceStep(name, index));
+  // The answers each step requires before Next is enabled.
+  const REQUIRED = {location: ['location'], impression: ['impression'],
+    access: ['see', 'hear'], activity: ['activity'], plausibility: ['plausibility']};
 
   return [{
     type: jsPsychHtmlKeyboardResponse,
@@ -647,17 +690,19 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
       let finished = false;
       const answers = {};
       const questionRTs = {};
+      const complete = () => REQUIRED[STEPS[current]].every(key => answers[key] !== undefined);
 
       function handleAnswer(event) {
         const input = event.target;
         if (!input.matches('input[type="radio"]') || finished) return;
         const step = input.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const name = current < specs.length ? specs[current][0] : 'plausibility';
-        answers[name] = Number(input.value);
+        const key = input.name.replace(/^answer-/, '');
+        if (!REQUIRED[STEPS[current]].includes(key)) return;
+        answers[key] = Number(input.value);
         // Keep response time measured at answer selection, not Next click.
-        questionRTs[name] = Math.round(performance.now() - startedAt);
-        step.querySelector('.question-next').disabled = false;
+        questionRTs[key] = Math.round(performance.now() - startedAt);
+        step.querySelector('.question-next').disabled = !complete();
       }
 
       function handleNext(event) {
@@ -665,26 +710,33 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         if (!button || button.disabled || finished) return;
         const step = button.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const name = current < specs.length ? specs[current][0] : 'plausibility';
-        if (answers[name] === undefined) return;
+        if (!complete()) return;
 
-        if (current === 4) {
+        if (current === STEPS.length - 1) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
           container.removeEventListener('click', handleNext);
+          const label = code => ACCESS_SCALE.find(([, c]) => c === code)[0];
           const recorded = {
             response: {},
             q_plausibility_rating: answers.plausibility,
             q_plausibility_index: answers.plausibility - 1,
             q_plausibility_rt: questionRTs.plausibility,
             q_impression_correct: null,
+            // Perceived access: 2 = Clearly, 1 = Partly, 0 = Not at all.
+            q_access_see_rating: answers.see,
+            q_access_see_response: label(answers.see),
+            q_access_see_rt: questionRTs.see,
+            q_access_hear_rating: answers.hear,
+            q_access_hear_response: label(answers.hear),
+            q_access_hear_rt: questionRTs.hear,
             q1_rt_ms: questionRTs.location,
             q2_rt_ms: questionRTs.impression,
-            q3_rt_ms: questionRTs.access,
+            q3_rt_ms: Math.max(questionRTs.see, questionRTs.hear),
             q4_rt_ms: questionRTs.activity,
             q5_rt_ms: questionRTs.plausibility
           };
-          for (const [key] of specs) {
+          for (const key of Object.keys(choiceSpecs)) {
             const displayed = orders.get(key);
             const sourceIndex = answers[key];
             const displayedIndex = displayed.findIndex(x => x.sourceIndex === sourceIndex);
@@ -694,9 +746,10 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             recorded[`q_${key}_rt`] = questionRTs[key];
             recorded.response[key] = displayed[displayedIndex].text;
           }
+          recorded.response.see = label(answers.see);
+          recorded.response.hear = label(answers.hear);
           recorded.response.plausibility = answers.plausibility - 1;
           recorded.q_location_correct = null; // subjective viewpoint, not scored
-          recorded.q_access_correct = answers.access === parseKey(row.access_key);
           recorded.q_activity_correct = answers.activity === parseKey(q.activity_key);
           requestAnimationFrame(() => jsPsych.finishTrial(recorded));
           return;
@@ -881,7 +934,7 @@ function makeIntroTrial(jsPsych) {
   ], demonstration);
 }
 
-// Final questionnaire: three button-driven pages after all 36 vignettes.
+// Final questionnaire: four button-driven pages after all 36 vignettes.
 // Radio values, ordinal codes and answer times are included in the same
 // jsPsych dataset as the reading trials; DataPipe submits it when the timeline ends.
 const END_SURVEY_STYLES = `<style>
@@ -917,9 +970,17 @@ const END_SURVEY_STYLES = `<style>
       #end-survey .end-survey-question {margin-bottom:18px;padding-bottom:17px;}}
   </style>`;
 
-function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
-  const lastPage = pageNumber === 3;
+function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber, totalPages) {
+  const lastPage = pageNumber === totalPages;
   const fields = spec.questions.map((question) => {
+    // Open-ended question: a required free-text box (whitespace alone is rejected).
+    if (question.open) {
+      return `<fieldset class="end-survey-question">` +
+        `<legend><label for="${esc(question.key)}">${esc(question.prompt)}</label></legend>` +
+        `<textarea id="${esc(question.key)}" name="${esc(question.key)}" rows="5" maxlength="2000" required ` +
+        `style="width:100%;box-sizing:border-box;font:400 clamp(18px,2vw,21px)/1.45 Arial,Helvetica,sans-serif;` +
+        `padding:10px 12px;border:1px solid #bbb;border-radius:5px;resize:vertical"></textarea></fieldset>`;
+    }
     const options = question.answers.map((label, i) =>
       `<label class="end-survey-option"><input type="radio" ` +
       `name="${esc(question.key)}" value="${i + 1}" ` +
@@ -934,7 +995,7 @@ function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: style +
-      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
+      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of ${totalPages}</p>` +
       `<h2>${esc(spec.title)}</h2><form id="end-survey-form">${fields}` +
       `<button class="end-survey-next" type="submit">${lastPage ? 'Submit Response' : 'Next Section'}</button>` +
       `</form></main>`,
@@ -950,14 +1011,22 @@ function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
       const started = performance.now();
       const answerTimes = Object.create(null);
       let submitted = false;
-      form.addEventListener('change', event => {
+      // Time of the last change to each answer (typing counts for open questions).
+      const noteTime = event => {
         const name = event.target?.name;
+        if (event.target?.tagName === 'TEXTAREA') event.target.setCustomValidity('');
         if (name && spec.questions.some(q => q.key === name)) {
           answerTimes[name] = Math.round(performance.now() - started);
         }
-      });
+      };
+      form.addEventListener('change', noteTime);
+      form.addEventListener('input', noteTime);
       form.addEventListener('submit', event => {
         event.preventDefault();
+        for (const question of spec.questions.filter(q => q.open)) {
+          const box = form.querySelector(`textarea[name="${question.key}"]`);
+          box.setCustomValidity(box.value.trim() ? '' : 'Please answer this question.');
+        }
         if (submitted || !form.reportValidity()) return;
         const data = {
           task: lastPage ? 'completion' : 'post_reading_questionnaire',
@@ -968,6 +1037,13 @@ function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
           questionnaire_page_rt_ms: Math.round(performance.now() - started)
         };
         for (const question of spec.questions) {
+          if (question.open) {
+            const text = form.querySelector(`textarea[name="${question.key}"]`).value.trim();
+            if (!text) return;
+            data[question.key] = text;
+            data[`${question.key}_rt_ms`] = answerTimes[question.key] ?? null;
+            continue;
+          }
           const selected = form.querySelector(`input[name="${question.key}"]:checked`);
           if (!selected) return;
           const rating = Number(selected.value);
@@ -983,10 +1059,10 @@ function makePostExperimentQuestionnaireTrial(jsPsych, spec, pageNumber) {
   };
 }
 
-// Section 2 uses two published Psi-Q item prompts, directly rated 0-10.
+// Section 3 uses two published Psi-Q item prompts, directly rated 0-10.
 // They are selected items, not the complete standardized questionnaire.
 // Both ratings appear together; no Ready button or waiting period.
-function makePostExperimentImageryTrial(jsPsych, spec, pageNumber) {
+function makePostExperimentImageryTrial(jsPsych, spec, pageNumber, totalPages) {
   const extraStyles = `<style>
     #end-survey .imagery-intro {font-size:clamp(18px,2vw,21px);
       line-height:1.5;color:#333;margin:0 0 24px;}
@@ -1022,7 +1098,7 @@ function makePostExperimentImageryTrial(jsPsych, spec, pageNumber) {
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: END_SURVEY_STYLES + extraStyles +
-      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of 3</p>` +
+      `<main id="end-survey"><p class="end-survey-progress">Section ${pageNumber} of ${totalPages}</p>` +
       `<h2>${esc(spec.title)}</h2>` +
       `<p class="imagery-intro">Please try to form each mental image or sound below. ` +
       `Rate how clear and vivid it is in your mind.</p>` +
@@ -1077,6 +1153,14 @@ function makePostExperimentImageryTrial(jsPsych, spec, pageNumber) {
 function makePostExperimentQuestionnaire(jsPsych) {
   const specifications = [
     {
+      // Asked first, before the imagery items can suggest what the study was about.
+      title: 'About This Study', phase: 'study_awareness',
+      questions: [
+        {key: 'study_purpose_guess', open: true,
+          prompt: 'What do you think this study was about?'}
+      ]
+    },
+    {
       title: 'Language Background', phase: 'language_background',
       questions: [
         {key: 'language_background', prompt: 'Which best describes your language background?', answers: [
@@ -1116,8 +1200,8 @@ function makePostExperimentQuestionnaire(jsPsych) {
   ];
   return specifications.map((spec, index) =>
     spec.phase === 'visual_auditory_imagery'
-      ? makePostExperimentImageryTrial(jsPsych, spec, index + 1)
-      : makePostExperimentQuestionnaireTrial(jsPsych, spec, index + 1));
+      ? makePostExperimentImageryTrial(jsPsych, spec, index + 1, specifications.length)
+      : makePostExperimentQuestionnaireTrial(jsPsych, spec, index + 1, specifications.length));
 }
 
 function makeTextTrial(html) {
@@ -1240,7 +1324,7 @@ async function launch() {
       participant_id_source: participantIdSource,
       session_id: sessionId,
       list_num: assignment.list,
-      assignment_method: useDataPipe ? 'datapipe_permuted_fixed_list_order' : 'pilot',
+      assignment_method: assignment.method,
       allocation_slot: assignment.allocation_slot ?? null
     });
     const selected = selectList(rows, assignment.list);
@@ -1264,9 +1348,9 @@ async function launch() {
         };
       }
       // Everyone completes one practice round. Only after finishing its four
-      // required questions can they choose to repeat the same story ONCE.
+      // required questions can they choose to repeat the same vignette ONCE.
       // The repeat uses exactly the same response procedure and is never
-      // counted among the 36 experimental narratives.
+      // counted among the 36 experimental vignettes.
       function buildPracticeRound() {
         return [
           {
@@ -1286,7 +1370,7 @@ async function launch() {
       timeline.push({
         type: jsPsychHtmlButtonResponse,
         stimulus: '<div class="practice-choice"><p>Practice complete.</p>' +
-          '<p>You can repeat the practice narrative or start the experiment.</p></div>',
+          '<p>You can repeat the practice vignette or start the experiment.</p></div>',
         choices: ['Repeat practice', 'Start experiment'],
         data: {task:'practice', is_practice:true, phase:'practice_decision', item_id:practice.row.item_id},
         on_start: function(currentTrial) {
@@ -1309,11 +1393,12 @@ async function launch() {
       timeline.push(...makeWordTrials(row, position, assignment));
       if (CONFIG.includeQuestions) timeline.push(...makeQuestionTrials(row, qMap.get(row.item_id), position, assignment, jsPsych));
       if (CONFIG.breakAfterItems.includes(position)) {
-        timeline.push(makeTextTrial(`Break. You have completed ${position} of ${NUM_ITEMS} narratives. ` +
+        timeline.push(makeTextTrial(`Break. You have completed ${position} of ${NUM_ITEMS} vignettes. ` +
           'You may take a break for as long as you need before continuing.'));
       }
     }
-    // Three final pages: Language Background, Imagery, and Attention.
+    // Four final pages: About This Study (open-ended), Language Background,
+    // Imagery, and Attention.
     // Only the last button (Submit Response) finishes the experiment.
     timeline.push(...makePostExperimentQuestionnaire(jsPsych));
     document.getElementById('boot-status')?.remove();
