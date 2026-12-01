@@ -248,6 +248,15 @@ function validatePractice(stories, experimentalRows) {
         throw new Error(`Invalid practice question in ${row.item_id}`);
       questionIds.add(question.id);
     }
+    if (options.sliders !== undefined) {
+      const sl = options.sliders;
+      if (!Number.isInteger(sl.position) || sl.position < 1 || sl.position > options.questions.length + 1 ||
+          !Array.isArray(sl.prompts) || !sl.prompts.length ||
+          sl.prompts.some(p => !p.id || !p.prompt || questionIds.has(p.id) || p.id === 'clarity'))
+        throw new Error(`Invalid practice sliders in ${row.item_id}`);
+      if (new Set(sl.prompts.map(p => p.id)).size !== sl.prompts.length)
+        throw new Error(`Duplicate practice slider id in ${row.item_id}`);
+    }
   }
 }
 
@@ -482,25 +491,24 @@ function shuffleOptions(options) {
   return shuffled;
 }
 
-// A separate practice questionnaire: three factual recall questions and one
-// general clarity rating. It shares the sequential-answer interface.
+// The practice questionnaire mirrors the experiment's five-step sequence:
+// three factual recall questions, a pair of practice sliders (inserted at the
+// position given in practice.js, as question 3), and a 1–6 clarity rating.
+// The sliders use the same format as the experiment's question 3 so that
+// participants try them once before the main vignettes.
 function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
   const orders = new Map();
   const nextButton = '<div style="display:flex;justify-content:flex-end;margin-top:18px">' +
     '<button type="button" class="jspsych-btn question-next" disabled>Next</button></div>';
-  const sections = q.questions.map((question, index) => {
-    const shuffled = shuffleOptions(question.choices);
-    orders.set(question.id, shuffled);
-    const choicesHTML = shuffled.map(option =>
-      `<label class="question-option"><input type="radio" name="practice-${esc(question.id)}" ` +
-      `value="${option.sourceIndex}"><span>${esc(option.text)}</span></label>`
-    ).join('');
-    return `<section class="question-step${index === 0 ? ' is-active' : ''}" ` +
-      `data-step="${index}" ${index === 0 ? '' : 'hidden'}>` +
-      `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-      `<span class="question-number">${index + 1}.</span> ${esc(question.prompt)}</legend>` +
-      `<div class="question-options">${choicesHTML}</div></fieldset>` + nextButton + `</section>`;
-  });
+  const steps = q.questions.map(question => ({kind: 'choice', question}));
+  if (q.sliders) steps.splice(q.sliders.position - 1, 0, {kind: 'sliders', sliders: q.sliders.prompts});
+  steps.push({kind: 'rating'});
+  const total = steps.length;
+  const required = step => step.kind === 'choice' ? [step.question.id]
+    : step.kind === 'sliders' ? step.sliders.map(s => s.id) : ['clarity'];
+  const stepOpen = index => `<section class="question-step${index === 0 ? ' is-active' : ''}" ` +
+    `data-step="${index}" ${index === 0 ? '' : 'hidden'}>`;
+
   const scale = [1, 2, 3, 4, 5, 6].map(value => {
     const endpoint = value === 1
       ? '<span class="likert-endpoint">Strongly disagree</span>'
@@ -510,19 +518,38 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
       `<label for="practice-rating-${value}">` +
       `<span class="likert-number">${value}</span>${endpoint}</label></li>`;
   }).join('');
-  sections.push(
-    `<section class="question-step" data-step="3" hidden>` +
-    `<fieldset class="question-fieldset"><legend class="question-prompt">` +
-    `<span class="question-number">4.</span> ${esc(q.rating_prompt)}</legend>` +
-    `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`
-  );
+
+  const sections = steps.map((step, index) => {
+    if (step.kind === 'choice') {
+      const question = step.question;
+      const shuffled = shuffleOptions(question.choices);
+      orders.set(question.id, shuffled);
+      const choicesHTML = shuffled.map(option =>
+        `<label class="question-option"><input type="radio" name="practice-${esc(question.id)}" ` +
+        `value="${option.sourceIndex}"><span>${esc(option.text)}</span></label>`
+      ).join('');
+      return stepOpen(index) +
+        `<fieldset class="question-fieldset"><legend class="question-prompt">` +
+        `<span class="question-number">${index + 1}.</span> ${esc(question.prompt)}</legend>` +
+        `<div class="question-options">${choicesHTML}</div></fieldset>` + nextButton + `</section>`;
+    }
+    if (step.kind === 'sliders') {
+      return stepOpen(index) +
+        sliderPairHTML(step.sliders.map(s => [`practice-${s.id}`, s.prompt]), index + 1) +
+        nextButton + `</section>`;
+    }
+    return stepOpen(index) +
+      `<fieldset class="question-fieldset"><legend class="question-prompt">` +
+      `<span class="question-number">${index + 1}.</span> ${esc(q.rating_prompt)}</legend>` +
+      `<ul class="jspsych-survey-likert-opts">${scale}</ul></fieldset>` + nextButton + `</section>`;
+  });
 
   return [{
     type: jsPsychHtmlKeyboardResponse,
     choices: 'NO_KEYS',
     stimulus: `<div id="question-sequence" class="question-sequence">` +
       `<div class="question-heading">Practice vignette ` +
-      `<span id="question-progress">Question 1 of 4 · Select an answer, then click Next</span></div>` +
+      `<span id="question-progress">Question 1 of ${total} · Select an answer, then click Next</span></div>` +
       `<div class="question-stage">${sections.join('')}</div></div>`,
     data: {
       ...baseData(row, position, assignment),
@@ -536,26 +563,28 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
       let finished = false;
       const answers = {};
       const questionRTs = {};
+      const complete = () => required(steps[current]).every(key => answers[key] !== undefined);
+      const keyFor = name => name === 'practice-rating' ? 'clarity' : name.replace(/^practice-/, '');
 
       function handleAnswer(event) {
         const input = event.target;
         if (!input.matches('input[type="radio"]') || finished) return;
         const step = input.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const key = current < 3 ? q.questions[current].id : 'clarity';
+        const key = keyFor(input.name);
+        if (!required(steps[current]).includes(key)) return;
         answers[key] = Number(input.value);
         // Preserve the existing RT definition: onset until answer selection.
         questionRTs[key] = Math.round(performance.now() - startedAt);
-        step.querySelector('.question-next').disabled = false;
+        step.querySelector('.question-next').disabled = !complete();
       }
       function handleNext(event) {
         const button = event.target.closest('.question-next');
         if (!button || button.disabled || finished) return;
         const step = button.closest('.question-step');
         if (!step || Number(step.dataset.step) !== current) return;
-        const key = current < 3 ? q.questions[current].id : 'clarity';
-        if (answers[key] === undefined) return;
-        if (current === 3) {
+        if (!complete()) return;
+        if (current === total - 1) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
           container.removeEventListener('click', handleNext);
@@ -575,6 +604,12 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
             recorded[`practice_${question.id}_correct`] = sourceIndex === question.correct_index;
             recorded.response[question.id] = displayed[shownIndex].text;
           }
+          // Practice sliders: position 0 = Not at all, 50 = Partly, 100 = Clearly.
+          for (const s of (q.sliders ? q.sliders.prompts : [])) {
+            recorded[`practice_${s.id}_rating`] = answers[s.id];
+            recorded[`practice_${s.id}_rt`] = questionRTs[s.id];
+            recorded.response[s.id] = answers[s.id];
+          }
           recorded.response.clarity = answers.clarity - 1;
           requestAnimationFrame(() => jsPsych.finishTrial(recorded));
           return;
@@ -585,9 +620,24 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
         const next = container.querySelector(`.question-step[data-step="${current}"]`);
         next.hidden = false;
         next.classList.add('is-active');
-        progress.textContent = `Question ${current + 1} of 4 · Select an answer, then click Next`;
+        progress.textContent = `Question ${current + 1} of ${total} · Select an answer, then click Next`;
         startedAt = performance.now();
       }
+      // Sliders: the first click, drag, or arrow key places the marker and counts
+      // as an answer (pointerup also catches a click exactly at the midpoint).
+      container.querySelectorAll('.access-range').forEach(slider => {
+        const key = keyFor(slider.name);
+        const touch = () => {
+          const step = slider.closest('.question-step');
+          if (finished || Number(step.dataset.step) !== current) return;
+          slider.classList.remove('unset');
+          answers[key] = Number(slider.value);
+          slider.setAttribute('aria-valuetext', String(slider.value));
+          questionRTs[key] = Math.round(performance.now() - startedAt);
+          step.querySelector('.question-next').disabled = !complete();
+        };
+        ['input', 'change', 'pointerup'].forEach(type => slider.addEventListener(type, touch));
+      });
       container.addEventListener('change', handleAnswer);
       container.addEventListener('click', handleNext);
     }
@@ -621,6 +671,23 @@ const ACCESS_SLIDER_STYLE = `<style>
   .access-anchors span:first-child {justify-content:flex-start;}
   .access-anchors span:last-child {justify-content:flex-end;}
 </style>`;
+
+// Two (or more) sliders on one question screen, shared by the experiment's
+// question 3 and the practice. pairs: [[inputName, prompt], ...]; the first
+// slider carries the question number and the "Click or drag" hint.
+function sliderPairHTML(pairs, number) {
+  return ACCESS_SLIDER_STYLE + pairs.map(([name, prompt], i) =>
+    `<fieldset class="question-fieldset"${i ? ' style="margin-top:34px"' : ''}><legend class="question-prompt">` +
+    (i === 0 ? `<span class="question-number">${number}.</span> ` : '') + `${esc(prompt)}</legend>` +
+    (i === 0 ? `<p class="access-hint">Click or drag on each line to give your answer.</p>` : '') +
+    `<div class="access-slider">` +
+    `<input type="range" class="access-range unset" name="${name}" min="0" max="100" step="1" ` +
+    `value="50" aria-label="${esc(prompt)}" aria-valuetext="No answer yet">` +
+    `<div class="access-ticks" aria-hidden="true">${ACCESS_ANCHORS.map(() => '<span></span>').join('')}</div>` +
+    `<div class="access-anchors" aria-hidden="true">` +
+    ACCESS_ANCHORS.map(([label]) => `<span>${esc(label)}</span>`).join('') +
+    `</div></div></fieldset>`).join('');
+}
 
 function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   if (row.is_practice)
@@ -657,20 +724,8 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }
 
   function accessStep(index) {
-    const slider = (key, prompt, numbered, extraStyle, hint) =>
-      `<fieldset class="question-fieldset"${extraStyle}><legend class="question-prompt">` +
-      (numbered ? `<span class="question-number">${index + 1}.</span> ` : '') + `${esc(prompt)}</legend>` +
-      (hint ? `<p class="access-hint">Click or drag on each line to give your answer.</p>` : '') +
-      `<div class="access-slider">` +
-      `<input type="range" class="access-range unset" name="answer-${key}" min="0" max="100" step="1" ` +
-      `value="50" aria-label="${esc(prompt)}" aria-valuetext="No answer yet">` +
-      `<div class="access-ticks" aria-hidden="true">${ACCESS_ANCHORS.map(() => '<span></span>').join('')}</div>` +
-      `<div class="access-anchors" aria-hidden="true">` +
-      ACCESS_ANCHORS.map(([label]) => `<span>${esc(label)}</span>`).join('') +
-      `</div></div></fieldset>`;
-    return stepOpen(index) + ACCESS_SLIDER_STYLE +
-      slider('see', row.q_access_see, true, '', true) +
-      slider('hear', row.q_access_hear, false, ' style="margin-top:34px"', false) +
+    return stepOpen(index) +
+      sliderPairHTML([['answer-see', row.q_access_see], ['answer-hear', row.q_access_hear]], index + 1) +
       nextButton + `</section>`;
   }
 

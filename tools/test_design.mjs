@@ -1,7 +1,7 @@
 /* 12-list counterbalancing test for the current design:
    5 cumulative context sentences + a word-by-word critical sentence per vignette;
    per vignette: 3 multiple-choice questions, a pair of see/hear sliders (question 3), and one 1–6 agreement rating;
-   one practice vignette (3 multiple-choice questions + one 1–6 rating) with one optional repeat.
+   one practice vignette (3 multiple-choice questions, a practice slider pair, and one 1–6 rating) with one optional repeat.
    Run from the project folder: node tools/test_design.mjs */
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -159,8 +159,13 @@ for (let list = 0; list < 12; list++) {
   assert.equal(practice.filter(t => t.data.phase==='sentence').length,5);
   assert.equal(practice.filter(t => t.data.phase==='questions').length,1);
   const practiceQ=practice.find(t => t.data.phase==='questions');
-  assert.equal((practiceQ.stimulus.match(/class="question-step/g)||[]).length,4);
+  assert.equal((practiceQ.stimulus.match(/class="question-step/g)||[]).length,5,
+    'Practice: 3 recall questions, a slider pair, and the 1–6 rating');
   assert.equal((practiceQ.stimulus.match(/id="practice-rating-/g)||[]).length,6);
+  assert.ok(practiceQ.stimulus.includes('Question 1 of 5'));
+  assert.equal((practiceQ.stimulus.match(/<input type="range" class="access-range unset" name="practice-picture_/g)||[]).length,2);
+  // The practice slider pair is the third step, as in the experiment.
+  assert.ok(/data-step="2"[^>]*>(?:(?!<\/section>).)*class="access-range/s.test(practiceQ.stimulus));
   assert.equal(timeline.filter(t => typeof t.conditional_function==='function').length,1,
     'One optional repeat of the required practice');
   console.log(`PASS list ${list}: 36 unique items, 5 context sentences, 5 questions, 3 per cell`);

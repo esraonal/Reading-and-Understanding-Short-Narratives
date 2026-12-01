@@ -44,6 +44,16 @@ window.PRACTICE_STORIES = [{
       },
 
     ],
+    // Two practice sliders, shown as question 3 in the same format as the
+    // experiment's see/hear sliders, so participants try the slider once.
+    // The content is neutral (picturing), not about seeing or hearing.
+    sliders: {
+      position: 3,
+      prompts: [
+        {id: 'picture_bookmark', prompt: 'How well could you picture Nina’s bookmark?'},
+        {id: 'picture_library', prompt: 'How well could you picture the school library?'}
+      ]
+    },
     rating_prompt: 'The sequence of events in the vignette was easy to follow.'
   }
 }];
