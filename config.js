@@ -28,7 +28,7 @@ window.EXPERIMENT_CONFIG = {
   // After the data are saved successfully, participants are sent to this URL
   // with XXXX replaced by their own survey code, which grants credit in SONA.
   // Leave it empty ('') to grant credit manually instead.
-  sonaCompletionUrl: '',
+  sonaCompletionUrl: 'https://iub-pbs-credit.sona-systems.com/webstudy_credit.aspx?experiment_id=642&credit_token=bf133253f450413098e341127ae0bf0c&survey_code=XXXX',
 
   // Optional: insert a complete Prolific return URL after data collection is configured.
   // (Not used: this study recruits through SONA.)
