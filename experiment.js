@@ -594,10 +594,33 @@ function makePracticeQuestionTrials(row, q, position, assignment, jsPsych) {
   }];
 }
 
-// Perceived-access ratings (question 3): fixed order, NOT shuffled (ordinal).
-// Stored codes: 2 = Clearly, 1 = Partly, 0 = Not at all. There is no correct
-// answer; compare with the assigned access (visual/auditory columns) in analysis.
-const ACCESS_SCALE = [['Clearly', 2], ['Partly', 1], ['Not at all', 0]];
+// Perceived-access ratings (question 3): two sliders from 0 to 100 with three
+// labelled points (0 = Not at all, 50 = Partly, 100 = Clearly). The marker is
+// hidden until the participant clicks or drags, so there is no default answer.
+// There is no correct answer; compare with the assigned access
+// (visual/auditory columns) in analysis.
+const ACCESS_ANCHORS = [['Not at all', 0], ['Partly', 50], ['Clearly', 100]];
+const ACCESS_SLIDER_STYLE = `<style>
+  .access-slider {width:min(100%,640px);margin:6px 0 0 4px;}
+  .access-hint {font:400 17px/1.4 Arial,Helvetica,sans-serif;color:#555;margin:-12px 0 14px;}
+  .access-range {-webkit-appearance:none;appearance:none;display:block;width:100%;
+    height:32px;margin:0;background:transparent;cursor:pointer;}
+  .access-range::-webkit-slider-runnable-track {height:6px;background:#c9c9c9;border-radius:3px;}
+  .access-range::-moz-range-track {height:6px;background:#c9c9c9;border-radius:3px;}
+  .access-range::-webkit-slider-thumb {-webkit-appearance:none;appearance:none;width:22px;
+    height:22px;margin-top:-8px;border:0;border-radius:50%;background:#222;}
+  .access-range::-moz-range-thumb {width:22px;height:22px;border:0;border-radius:50%;background:#222;}
+  .access-range.unset::-webkit-slider-thumb {opacity:0;}
+  .access-range.unset::-moz-range-thumb {opacity:0;}
+  .access-range:focus-visible {outline:3px solid #777;outline-offset:4px;}
+  .access-ticks, .access-anchors {display:flex;justify-content:space-between;padding:0 10px;}
+  .access-ticks {margin-top:-4px;}
+  .access-ticks span {width:2px;height:12px;background:#777;}
+  .access-anchors {margin-top:6px;font:400 22px/1.3 Arial,Helvetica,sans-serif;color:#111;}
+  .access-anchors span {width:2px;display:flex;justify-content:center;white-space:nowrap;}
+  .access-anchors span:first-child {justify-content:flex-start;}
+  .access-anchors span:last-child {justify-content:flex-end;}
+</style>`;
 
 function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   if (row.is_practice)
@@ -634,15 +657,20 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
   }
 
   function accessStep(index) {
-    const rating = (key, prompt, numbered, extraStyle) =>
+    const slider = (key, prompt, numbered, extraStyle, hint) =>
       `<fieldset class="question-fieldset"${extraStyle}><legend class="question-prompt">` +
       (numbered ? `<span class="question-number">${index + 1}.</span> ` : '') + `${esc(prompt)}</legend>` +
-      `<div class="question-options">` + ACCESS_SCALE.map(([label, code]) =>
-        `<label class="question-option"><input type="radio" name="answer-${key}" value="${code}">` +
-        `<span>${esc(label)}</span></label>`).join('') + `</div></fieldset>`;
-    return stepOpen(index) +
-      rating('see', row.q_access_see, true, '') +
-      rating('hear', row.q_access_hear, false, ' style="margin-top:30px"') +
+      (hint ? `<p class="access-hint">Click or drag on each line to give your answer.</p>` : '') +
+      `<div class="access-slider">` +
+      `<input type="range" class="access-range unset" name="answer-${key}" min="0" max="100" step="1" ` +
+      `value="50" aria-label="${esc(prompt)}" aria-valuetext="No answer yet">` +
+      `<div class="access-ticks" aria-hidden="true">${ACCESS_ANCHORS.map(() => '<span></span>').join('')}</div>` +
+      `<div class="access-anchors" aria-hidden="true">` +
+      ACCESS_ANCHORS.map(([label]) => `<span>${esc(label)}</span>`).join('') +
+      `</div></div></fieldset>`;
+    return stepOpen(index) + ACCESS_SLIDER_STYLE +
+      slider('see', row.q_access_see, true, '', true) +
+      slider('hear', row.q_access_hear, false, ' style="margin-top:34px"', false) +
       nextButton + `</section>`;
   }
 
@@ -716,19 +744,16 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
           finished = true;
           container.removeEventListener('change', handleAnswer);
           container.removeEventListener('click', handleNext);
-          const label = code => ACCESS_SCALE.find(([, c]) => c === code)[0];
           const recorded = {
             response: {},
             q_plausibility_rating: answers.plausibility,
             q_plausibility_index: answers.plausibility - 1,
             q_plausibility_rt: questionRTs.plausibility,
             q_impression_correct: null,
-            // Perceived access: 2 = Clearly, 1 = Partly, 0 = Not at all.
+            // Perceived access, slider position: 0 = Not at all, 50 = Partly, 100 = Clearly.
             q_access_see_rating: answers.see,
-            q_access_see_response: label(answers.see),
             q_access_see_rt: questionRTs.see,
             q_access_hear_rating: answers.hear,
-            q_access_hear_response: label(answers.hear),
             q_access_hear_rt: questionRTs.hear,
             q1_rt_ms: questionRTs.location,
             q2_rt_ms: questionRTs.impression,
@@ -746,8 +771,8 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
             recorded[`q_${key}_rt`] = questionRTs[key];
             recorded.response[key] = displayed[displayedIndex].text;
           }
-          recorded.response.see = label(answers.see);
-          recorded.response.hear = label(answers.hear);
+          recorded.response.see = answers.see;
+          recorded.response.hear = answers.hear;
           recorded.response.plausibility = answers.plausibility - 1;
           recorded.q_location_correct = null; // subjective viewpoint, not scored
           recorded.q_activity_correct = answers.activity === parseKey(q.activity_key);
@@ -764,6 +789,22 @@ function makeQuestionTrials(row, q, position, assignment, jsPsych) {
         progress.textContent = `Question ${current + 1} of 5 · Select an answer, then click Next`;
         startedAt = performance.now();
       }
+
+      // Sliders: the first click, drag, or arrow key places the marker and counts
+      // as an answer (pointerup also catches a click exactly at the midpoint).
+      container.querySelectorAll('.access-range').forEach(slider => {
+        const key = slider.name.replace(/^answer-/, '');
+        const touch = () => {
+          const step = slider.closest('.question-step');
+          if (finished || Number(step.dataset.step) !== current) return;
+          slider.classList.remove('unset');
+          answers[key] = Number(slider.value);
+          slider.setAttribute('aria-valuetext', String(slider.value));
+          questionRTs[key] = Math.round(performance.now() - startedAt);
+          step.querySelector('.question-next').disabled = !complete();
+        };
+        ['input', 'change', 'pointerup'].forEach(type => slider.addEventListener(type, touch));
+      });
       container.addEventListener('change', handleAnswer);
       container.addEventListener('click', handleNext);
     }

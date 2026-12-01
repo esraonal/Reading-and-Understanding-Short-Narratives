@@ -1,6 +1,6 @@
 /* 12-list counterbalancing test for the current design:
    5 cumulative context sentences + a word-by-word critical sentence per vignette;
-   per vignette: 3 multiple-choice questions, a see/hear rating pair (question 3), and one 1–6 agreement rating;
+   per vignette: 3 multiple-choice questions, a pair of see/hear sliders (question 3), and one 1–6 agreement rating;
    one practice vignette (3 multiple-choice questions + one 1–6 rating) with one optional repeat.
    Run from the project folder: node tools/test_design.mjs */
 import fs from 'node:fs';
@@ -129,11 +129,12 @@ for (let list = 0; list < 12; list++) {
     const nOptions = ['location','impression','activity'].reduce((sum, f) =>
       sum + [1,2,3,4].filter(i => (lookup[`${f}_${i}`] || '').trim()).length, 0);
     assert.equal(nOptions, 12, '4 location + 4 impression + 4 activity options');
-    // Question 3: two fixed-order perceived-access ratings (see, hear), 3 points each.
-    assert.equal((trial.stimulus.match(/class="question-option"/g) || []).length, nOptions + 6);
-    assert.equal((trial.stimulus.match(/name="answer-see"/g) || []).length, 3);
-    assert.equal((trial.stimulus.match(/name="answer-hear"/g) || []).length, 3);
-    assert.ok(/>Clearly<.*>Partly<.*>Not at all</s.test(trial.stimulus), 'Access scale in fixed order');
+    // Question 3: two 0–100 perceived-access sliders (see, hear) with three labelled points.
+    assert.equal((trial.stimulus.match(/class="question-option"/g) || []).length, nOptions);
+    assert.equal((trial.stimulus.match(/<input type="range" class="access-range unset" name="answer-see" min="0" max="100"/g) || []).length, 1);
+    assert.equal((trial.stimulus.match(/<input type="range" class="access-range unset" name="answer-hear" min="0" max="100"/g) || []).length, 1);
+    assert.equal((trial.stimulus.match(/<span>Not at all<\/span><span>Partly<\/span><span>Clearly<\/span>/g) || []).length, 2,
+      'Both sliders labelled Not at all / Partly / Clearly, left to right');
     assert.equal((trial.stimulus.match(/id="question-rating-/g) || []).length,6);
     assert.ok(trial.stimulus.includes('Question 1 of 5'));
     const source=rows.find(r => r.item_id === d.item_id && r.predicate===d.predicate && r.access===d.access);
